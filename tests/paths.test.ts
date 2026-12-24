@@ -1,0 +1,600 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import * as T from 'three'
+import {
+  Paths,
+  HIGH,
+  SUMMIT,
+  shore,
+  bridges,
+  banks,
+  level,
+  bridgeLevel,
+  shops,
+  entrance,
+  counterSign,
+  flights,
+  quay,
+  quayLevel,
+} from '../src/layout.ts'
+import { cascade, westGate, westBend, eastBend, stair, tea, type Layer } from '../src/circuit.ts'
+import { Explorer, spawn } from '../src/explorer.ts'
+import { Fleet } from '../src/launches.ts'
+import { locations } from '../src/guide.ts'
+import { distance, type Point } from '../src/routes.ts'
+import { markets } from '../src/shops.ts'
+import { buildLand, rockX } from '../src/terrain.ts'
+import { galleries } from '../src/pavilions.ts'
+import { gardens } from '../src/gardens.ts'
+import { promenades } from '../src/stonework.ts'
+import { random } from '../src/math.ts'
+import type { Painter } from '../src/render.ts'
+
+// Build the same paths and prop colliders as the live game. No GPU is needed
+// to exercise the rig, third-person camera, route steering or boat journey.
+const paths = new Paths()
+const painter = {
+  scene: new T.Scene(),
+  camera: new T.PerspectiveCamera(61, 1.6, 0.075, 590),
+  materials: {},
+} as Painter
+promenades(painter, paths)
+markets(painter, paths)
+gardens(painter, paths)
+const fleet = new Fleet(
+  painter,
+  paths,
+  Array.from({ length: 4 }, () => new T.Vector4()),
+)
+const actor = new Explorer(painter, paths)
+const network = actor.routes
+const dest = (id: string) => locations.find((d) => d.id === id)!
+const eps = 0.00001
+
+test('bridge approaches and stair runs join the terraces without height jumps', () => {
+  for (const br of bridges) {
+    for (const side of banks) {
+      const x = side * shore(side, br.s)
+      assert.ok(Math.abs(bridgeLevel(br, x) - level(side, br.s)) < eps)
+      for (let dx = -1; dx <= 1; dx += 0.05) assert.ok(paths.clear(x + dx, br.s), 'blocked bridge join')
+    }
+    for (let x = -shore(-1, br.s); x < shore(1, br.s); x += 0.1) {
+      assert.ok(paths.clear(x, br.s))
+      assert.ok(Math.abs(paths.height(x, br.s) - bridgeLevel(br, x)) < eps)
+    }
+  }
+  for (const side of banks)
+    for (const f of flights(side)) {
+      assert.ok(Math.abs(level(side, f.end) - f.to) < eps)
+      assert.ok(Math.abs(level(side, f.start) - f.from) < eps)
+      for (let s = f.start; s < f.end; s += 0.02) {
+        assert.ok(Math.abs(level(side, s, true) - level(side, s)) <= 0.1)
+      }
+    }
+})
+test('the river and cliff bounds prevent crossing or tunnelling away from the bridges', () => {
+  for (const side of banks) {
+    const start = { x: side * 15, s: 0 }
+    const p = paths.move(start.x, start.s, -side * 55, 0)
+    assert.ok(Math.sign(p.x) === side && paths.clear(p.x, p.s, 0.31))
+    const high = paths.move(side * 16, HIGH, -side * 30, 0)
+    assert.ok(Math.sign(high.x) === -side && paths.clear(high.x, high.s, 0.31))
+    for (let s = -14; s <= 55; s++) assert.ok(!paths.clear(0, s))
+  }
+})
+test('all map destinations are connected in both directions with clear lines between waypoints', () => {
+  for (const from of locations)
+    for (const to of locations) {
+      if (from === to) continue
+      const route = network.find(from, to)
+      const title = from.title + ' → ' + to.title
+      assert.ok(route.length > 0, title)
+      assert.ok(distance(route.at(-1)!, to) < 0.52, title)
+      let previous: Point = from
+      for (const p of route) {
+        assert.ok(network.straight(previous, p, 0.31), title + ' crosses a prop')
+        previous = p
+      }
+    }
+})
+test('the two lower promenades are each directly passable without taking the high bridge', () => {
+  for (const id of ['lirio', 'sol', 'atlas', 'azul']) {
+    const route = network.find(dest(id), dest('low'))
+    assert.ok(
+      route.every((p) => p.s < 25),
+      id + ' is cut off from the lower bridge',
+    )
+  }
+  assert.ok(network.find(dest('high'), dest('nube')).every((p) => p.s > 54))
+})
+test('benches, café seats, all five counters and the boat landing are usable', () => {
+  assert.equal(paths.spots.filter((p) => p.cup).length, 30)
+  assert.equal(paths.spots.filter((p) => p.kind === 'shop').length, 5)
+  assert.equal(paths.spots.filter((p) => p.cup && p.layer === 1).length, 4)
+  for (const spot of paths.spots) {
+    const target =
+      spot.kind === 'seat' && !spot.cup ? { x: spot.x + Math.sin(spot.seat!) * 0.84, s: spot.s } : spot
+    const route = network.find(spawn, target)
+    assert.ok(route.length > 0, spot.label + ' is unreachable at ' + spot.s)
+    const stop = route.at(-1)!
+    assert.ok(distance(stop, spot) < spot.radius, 'too far to interact at ' + spot.s)
+    if (spot.kind === 'seat') {
+      actor.place(stop, 0)
+      assert.ok(actor.nearby?.spot === spot, spot.label + ' unavailable at ' + spot.x + ', ' + spot.s)
+      actor.sit(spot)
+      assert.ok(actor.body.seated)
+      actor.stand()
+      assert.ok(paths.clear(actor.x, actor.s, 0.32, actor.layer))
+    }
+  }
+})
+test('holding forward from the first view gets through the café to the upper landing', () => {
+  actor.place(spawn, spawn.yaw)
+  actor.keys.add('KeyW')
+  for (let i = 0; i < 1400 && actor.s < HIGH; i++) actor.update(1 / 36, i / 36)
+  actor.clearKeys()
+  assert.ok(actor.s >= HIGH, 'forward movement stopped at ' + actor.s)
+  assert.ok(Math.abs(actor.y - SUMMIT) < 0.02)
+})
+test('a full tour really walks the stairs, both spans, and each shop at variable frame rates', () => {
+  const randomDt = random(742)
+  actor.place(spawn, spawn.yaw)
+  let t = 0
+  for (const id of ['lirio', 'view', 'high', 'nube', 'azul', 'sol', 'low', 'boat', 'atlas', 'start']) {
+    const goal = dest(id)
+    assert.ok(actor.walkTo(goal, goal.title, goal.yaw), id)
+    actor.keys.add('ShiftLeft')
+    let frames = 0
+    while (actor.route.length && frames++ < 1800) {
+      const dt = randomDt(0.013, 0.05)
+      const y = actor.y
+      actor.update(dt, (t += dt))
+      assert.ok(paths.clear(actor.x, actor.s, 0.31), id + ' is outside path')
+      assert.ok(Math.abs(actor.y - y) < 0.23, id + ' has a height jump')
+      assert.ok(Number.isFinite(painter.camera.position.length()))
+    }
+    actor.clearKeys()
+    assert.equal(actor.arrived, goal.title, 'stuck on the way to ' + goal.title)
+    assert.ok(distance(goal, actor) < 0.55, id)
+    const shop = shops.find((sh) => sh.id === id)
+    if (shop) {
+      assert.ok(actor.x * shop.side > entrance(shop))
+      assert.equal(actor.nearby?.spot?.shop?.id, id)
+    }
+  }
+})
+test('guided cruise passes both bridges and returns safely, including early disembarkation', () => {
+  const landing = dest('boat')
+  for (const finish of [true, false]) {
+    actor.place(landing, landing.yaw)
+    fleet.board(actor)
+    let n = 0,
+      highest = -Infinity
+    while (fleet.riding && n++ < 3000) {
+      fleet.update(0.04, n * 0.04, actor)
+      highest = Math.max(highest, actor.s)
+      assert.ok(Number.isFinite(actor.y))
+      if (!finish && n === 200) fleet.disembark(actor)
+    }
+    if (finish) assert.ok(highest > HIGH)
+    assert.equal(fleet.riding, false)
+    assert.ok(paths.clear(actor.x, actor.s, 0.32, actor.layer))
+    assert.ok(distance(actor, landing) < 0.32)
+    assert.equal(actor.body.seated, false)
+  }
+})
+test('pedestrian routes stay off the river and shopkeepers are behind the counters', () => {
+  const locals = actor.locals.all
+  assert.equal(locals.filter((n) => n.vendor).length, shops.length)
+  assert.equal(locals.filter((n) => !n.vendor).length, 6)
+  for (const n of locals)
+    for (let i = 1; i < n.path.length; i++) {
+      assert.ok(network.straight(n.path[i - 1], n.path[i], 0.295), n.name)
+    }
+})
+
+test('the cruise, other launches and pier have separate clearances', () => {
+  // Sweep several discs along each keel, including bows during turns.
+  function sweep(path: T.Curve<T.Vector3>, count: number) {
+    const points: { x: number; z: number; r: number }[] = []
+    for (let i = 0; i <= count; i++) {
+      const p = path.getPointAt(i / count),
+        dir = path.getTangentAt(i / count)
+      for (let offset = -1.72; offset < 2.21; offset += 0.46) {
+        const { x, z } = p.clone().addScaledVector(dir, offset)
+        points.push({ x, z, r: offset > 1.9 ? 0.84 : 1.06 })
+      }
+    }
+    return points
+  }
+  const cruise = sweep(fleet.route, 350),
+    locals = sweep(fleet.oval, 390)
+  for (const { x, z, r } of [...locals, ...cruise]) {
+    const dx = Math.max(0, quay.x - x, x - quay.edge)
+    const dz = Math.max(0, Math.abs(z + quay.s) - 4)
+    assert.ok(Math.hypot(dx, dz) > r + 0.06, 'under the pier')
+    assert.ok(Math.min(x - rockX(-1, -z, 0), rockX(1, -z, 0) - x) > r + 0.3)
+    if (x < quay.x && Math.abs(z + quay.s) < quay.half + r) {
+      assert.ok(quayLevel(x + r, -z) - 0.44 > 2.55, 'canopy intersects the landing steps')
+    }
+  }
+  for (const p of cruise) {
+    for (const q of locals) {
+      if (Math.abs(p.z - q.z) > 2.8) continue
+      assert.ok((p.x - q.x) ** 2 + (p.z - q.z) ** 2 > (p.r + q.r + 0.05) ** 2, 'overlapping ferry lanes')
+    }
+  }
+})
+
+test('a guided walking tour keeps the traveler on screen, including the steep east staircase', () => {
+  actor.place(spawn, spawn.yaw)
+  let t = 0
+  for (const id of ['lirio', 'high', 'nube', 'azul', 'sol', 'low', 'boat', 'atlas', 'start']) {
+    const goal = dest(id)
+    assert.ok(actor.walkTo(goal, goal.title, goal.yaw))
+    let frames = 0
+    while (actor.route.length && frames++ < 2400) {
+      actor.update(1 / 25, (t += 1 / 25))
+      assert.ok(actor.body.root.visible, 'camera against scenery at ' + actor.x + ', ' + actor.s)
+      const cam = painter.camera
+      cam.updateMatrixWorld()
+      const projected = actor.body.root.position
+        .clone()
+        .add(new T.Vector3(0, 1, 0))
+        .project(cam)
+      assert.ok(
+        Math.abs(projected.x) < 0.85 && Math.abs(projected.y) < 0.92 && projected.z < 1,
+        'character outside frame',
+      )
+    }
+    assert.equal(actor.route.length, 0)
+    for (let f = 0; f < 23; f++) actor.update(1 / 25, (t += 1 / 25))
+  }
+})
+
+test('the portrait camera frames the traveler and looking up reveals the canyon rim', () => {
+  const cam = painter.camera
+  cam.aspect = 390 / 844
+  cam.updateProjectionMatrix()
+  actor.place(spawn, spawn.yaw)
+  cam.updateMatrixWorld()
+  const center = actor.body.root.position
+    .clone()
+    .add(new T.Vector3(0, 1, 0))
+    .project(cam)
+  assert.ok(Math.abs(center.x) < 0.58)
+  actor.look(0, -2)
+  for (let f = 0; f < 40; f++) actor.update(0.03, f * 0.03)
+  assert.ok(cam.getWorldDirection(new T.Vector3()).y > 0.79)
+  assert.ok(cam.position.y > actor.y + 0.16)
+  cam.aspect = 1.6
+  cam.updateProjectionMatrix()
+})
+
+test('all shop conversations frame the nameplate and speaker on phones, tablets and desktop', () => {
+  const camera = painter.camera
+  const aspect = camera.aspect
+  try {
+    for (const shop of shops) {
+      const arrival = dest(shop.id)
+      actor.place(arrival, arrival.yaw)
+      const vendor = actor.locals.all.find((n) => n.speaker === shop.id)!
+      actor.talking = vendor
+      const board = counterSign(shop)
+      for (camera.aspect of [9 / 21, 390 / 844, 3 / 4, 1, 4 / 3, 1.4, 1.6, 16 / 9, 21 / 9]) {
+        actor.updateCamera(1 / 30)
+        camera.updateMatrixWorld()
+        const view = shop.name + ' at aspect ' + camera.aspect
+        for (const u of [-0.5, 0.5]) {
+          for (const v of [-0.5, 0.5]) {
+            const corner = new T.Vector3(
+              shop.side * (entrance(shop) + board.depth),
+              actor.y + board.y + v * board.height,
+              -shop.s + u * board.width,
+            ).project(camera)
+            assert.ok(Math.abs(corner.x) < 1 && Math.abs(corner.y) < 1, view + ' ' + corner.toArray())
+          }
+        }
+        const face = vendor.body.root.position
+          .clone()
+          .add(new T.Vector3(0, 1.55, 0))
+          .project(camera)
+        assert.ok(Math.abs(face.x) < 0.9 && face.y > -0.3 && face.y < 0.8, view + ' face ' + face.toArray())
+      }
+      actor.talking = undefined
+    }
+  } finally {
+    actor.talking = undefined
+    camera.aspect = aspect
+    camera.updateProjectionMatrix()
+  }
+})
+
+test('outdoor geometry clears each shop interior', () => {
+  const outdoor = { scene: new T.Scene(), materials: {} } as Painter
+  buildLand(outdoor)
+  galleries(outdoor)
+  gardens(outdoor, new Paths())
+  for (const child of outdoor.scene.children) {
+    if (!(child instanceof T.Mesh)) continue
+    const geo = child.geometry,
+      position = geo.getAttribute('position')
+    const checked = new Uint8Array(position.count)
+    for (const i of geo.index.array) {
+      if (checked[i]) continue
+      checked[i] = 1
+      const x = position.getX(i),
+        z = position.getZ(i),
+        y = position.getY(i)
+      if (Math.abs(x) < 18.8 || Math.abs(x) > 28 || y > 26.2 || y < 4.22) continue
+      for (const sh of shops) {
+        if (Math.abs(z + sh.s) > sh.w * 0.5 - 0.14) continue
+        const u = x * sh.side - entrance(sh),
+          h = y - level(sh.side, sh.s)
+        if (u > 0.12 && u < sh.depth - 0.12 && h > 0.05 && h < 4.195)
+          assert.fail(child.name + ' enters ' + sh.name)
+      }
+    }
+  }
+})
+
+test('both shop boards are readable past shelves, pendants, rafters and greenery', () => {
+  const view = { scene: new T.Scene(), materials: {} } as Painter
+  const shopPaths = new Paths()
+  markets(view, shopPaths)
+  gardens(view, shopPaths)
+  galleries(view)
+  const material = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  for (const mesh of view.scene.children) if (mesh instanceof T.Mesh) mesh.material = material
+  const ray = new T.Raycaster()
+  ray.layers.enableAll()
+  for (const sh of shops) {
+    const point = (u: number, height: number, depth: number) =>
+      new T.Vector3(sh.side * (entrance(sh) + depth), level(sh.side, sh.s) + height, -sh.s + sh.side * u)
+    // Look from either shoulder on the promenade and just inside the door.
+    // Sample the lettering and the two edges, including the old overlap.
+    for (const outside of [true, false]) {
+      const board = counterSign(sh)
+      const width = outside ? 3.95 : board.width
+      for (const offset of [-0.45, 0.45]) {
+        const eye = outside ? point(offset, 1.8, -6.5) : point(offset, 1.87, 0.8)
+        for (const x of [-0.47, -0.25, 0, 0.25, 0.47]) {
+          for (const y of [-0.36, 0, 0.36]) {
+            const target = outside
+              ? point(width * x, 3.93 + y, -1.54)
+              : point(width * x, board.y + y, board.depth)
+            ray.far = eye.distanceTo(target) + 0.01
+            ray.set(eye, target.sub(eye).normalize())
+            const first = ray.intersectObjects(view.scene.children, false)[0]
+            assert.equal(
+              first?.object.name,
+              sh.name + ' print',
+              sh.name + (outside ? ' entrance' : ' counter'),
+            )
+          }
+        }
+      }
+    }
+  }
+})
+
+test('walk the entire cliff circuit from the original spawn, back through both passages and home', () => {
+  actor.place(spawn, spawn.yaw, spawn.pitch)
+  assert.deepEqual([actor.x, actor.s, actor.y], [-11.4, 0.21, 6.8])
+  const dt = random(30813)
+  let t = 0
+  const crossed: string[] = []
+  for (const id of [
+    'passage',
+    'cascade',
+    'nube-upper',
+    'nube',
+    'nube-upper',
+    'cascade',
+    'passage',
+    'start',
+  ]) {
+    const target = dest(id)
+    assert.ok(actor.walkTo(target, target.title, target.yaw))
+    actor.keys.add('ShiftLeft')
+    let frames = 0
+    while (actor.route.length && frames++ < 1600) {
+      const y = actor.y,
+        d = dt(0.013, 0.049)
+      actor.update(d, (t += d))
+      const here = id + ' at ' + [actor.x, actor.s, actor.y].map((q) => q.toFixed(2)).join(', ')
+      assert.ok(paths.clear(actor.x, actor.s, 0.31, actor.layer), here)
+      assert.ok(Math.abs(actor.y - y) < 0.17, 'Height jump ' + here)
+      assert.ok(
+        Math.abs(actor.y - paths.height(actor.x, actor.s, true, actor.layer)) < 0.1,
+        'Step height ' + here,
+      )
+      if (actor.layer) {
+        assert.equal(actor.nearby?.local, undefined)
+        assert.equal(actor.nearby?.spot?.shop, undefined)
+      }
+      if (id === 'passage' && !crossed.length) assert.ok(actor.x < 0, 'Took a detour across the river')
+      if (
+        actor.s > 56 &&
+        [
+          'Sunspire Passage',
+          'Cascade Bridge',
+          'Cloud Tea Passage',
+          'Nube Upstairs',
+          'Nube Stairs',
+          'Nube',
+        ].includes(actor.district)
+      ) {
+        if (actor.district !== crossed.at(-1)) crossed.push(actor.district)
+      }
+    }
+    actor.clearKeys()
+    assert.equal(actor.arrived, target.title)
+    assert.ok(distance(target, actor) < 0.44)
+    assert.equal(actor.layer, target.layer ?? 0)
+    if (id === 'nube') assert.equal(actor.nearby?.spot?.shop?.id, 'nube')
+    if (id === 'nube-upper') assert.equal(actor.y, tea.y)
+    if (id === 'cascade') assert.ok(actor.y > cascade.y && actor.y < SUMMIT)
+    for (let i = 0; i < 31; i++) actor.update(0.03, (t += 0.03))
+  }
+  assert.deepEqual(crossed, [
+    'Sunspire Passage',
+    'Cascade Bridge',
+    'Cloud Tea Passage',
+    'Nube Upstairs',
+    'Nube Stairs',
+    'Nube',
+    'Nube Stairs',
+    'Nube Upstairs',
+    'Cloud Tea Passage',
+    'Cascade Bridge',
+    'Sunspire Passage',
+  ])
+})
+
+test('walk with keyboard input from the marked end of Sunspire Bridge and back without snapping floors', () => {
+  const waypoints = [
+    [-3, HIGH],
+    [westGate, HIGH],
+    [westBend, HIGH],
+    [westBend, cascade.s],
+    [cascade.left, cascade.s],
+    [0, cascade.s],
+    [cascade.right, cascade.s],
+    [eastBend, cascade.s],
+    [eastBend, tea.s],
+    [stair.high, tea.s],
+    [stair.high, stair.turn + 1.4],
+    [stair.low, stair.turn + 1.4],
+    [stair.low, tea.s],
+  ]
+  actor.place({ x: waypoints[0][0], s: HIGH }, -Math.PI / 2)
+  let t = 0
+  const step = () => {
+    const y = actor.y
+    actor.update(1 / 36, (t += 1 / 36))
+    assert.ok(Math.abs(actor.y - y) < 0.056)
+    assert.ok(paths.clear(actor.x, actor.s, 0.31, actor.layer))
+  }
+  for (const [x, s] of [...waypoints.slice(1), ...waypoints.slice(0, -1).reverse()]) {
+    actor.look(Math.atan2(x - actor.x, s - actor.s) - actor.desiredYaw, 0)
+    for (let i = 0; i < 20; i++) step()
+    actor.keys.add('KeyW')
+    let i = 0
+    while (distance(actor, { x, s }) > 0.12 && i++ < 560) step()
+    actor.clearKeys()
+    for (let k = 0; k < 18; k++) step()
+    assert.ok(distance(actor, { x, s }) < 0.15, 'Stopped on approach to ' + x + ', ' + s)
+    if (x === stair.high && s === tea.s) assert.equal(actor.layer, 1)
+    if (x === stair.low && s === tea.s) assert.equal(actor.nearby?.spot?.shop?.id, 'nube')
+  }
+  assert.ok(Math.abs(actor.y - bridgeLevel(bridges[1], actor.x)) < eps)
+})
+
+test('walls, both railings, the stair divider and the two stacked tea floors are independent', () => {
+  function against(x: number, s: number, dx: number, ds: number, layer: Layer = 0) {
+    assert.ok(paths.clear(x, s, 0.32, layer), 'bad probe ' + [x, s, layer].join())
+    const p = paths.move(x, s, dx, ds, 0.32, layer)
+    assert.ok(paths.clear(p.x, p.s, 0.31, p.layer))
+    return p
+  }
+  for (const sign of [-1, 1]) {
+    for (const x of [westBend, eastBend])
+      assert.ok(Math.abs(against(x, 74, sign * 80, 0).x - x) < cascade.half - 0.31)
+    for (const x of [-23, 0, 8, 17])
+      assert.ok(Math.abs(against(x, cascade.s, 0, sign * 85).s - cascade.s) < cascade.half - 0.31)
+    for (const x of [stair.low, stair.high])
+      assert.ok(Math.abs(against(x, 74, sign * 12, 0).x - x) < stair.half - 0.31)
+    assert.ok(Math.abs(against(-22, HIGH, 0, sign * 45).s - HIGH) < cascade.half - 0.31)
+    assert.ok(Math.abs(against(30, tea.s, 0, sign * 45).s - tea.s) < cascade.half - 0.31)
+  }
+  const xy = { x: 22.55, s: tea.s }
+  assert.equal(paths.height(xy.x, xy.s), SUMMIT)
+  assert.equal(paths.height(xy.x, xy.s, false, 1), tea.y)
+  assert.ok(!network.straight(xy, { ...xy, layer: 1 }))
+  const stairs = network.find(xy, { ...xy, layer: 1 })
+  assert.ok(stairs.some((p) => p.s > stair.turn))
+  assert.ok(against(xy.x, tea.s, 18, 0).x < 24)
+  const tunnel = against(xy.x, tea.s, 8, 0, 1)
+  assert.ok(tunnel.x > tea.x && tunnel.layer === 0)
+  assert.ok(against(xy.x, tea.s, -80, 0, 1).x > tea.center - tea.radius)
+  assert.equal(paths.clear(stair.high, 69.09), false, 'walked into the planter')
+  for (let x = 24.12; x < 25.7; x += 0.04) {
+    const lower = against(x, 68.47, 0, 12)
+    assert.equal(lower.layer, 0)
+    assert.ok(lower.s < stair.door, 'climbed through the wall beneath the upper doorway')
+  }
+  assert.ok(against(stair.low, 68.9, 0, 12, 1).s < stair.door)
+  assert.ok(against(stair.low, 74, 0, 80).s < stair.end)
+})
+
+test('the rendered path has a floor and headroom through the carved rock, under the buildings and up the tea stairs', () => {
+  // Sample both edges as well as the centre. Test triangles rather than
+  // vertices: a long boulder face can span the path with all corners outside.
+  const outdoor = { scene: new T.Scene(), materials: {} } as Painter
+  buildLand(outdoor)
+  galleries(outdoor)
+  const samples: { x: number; s: number; y: number; body: T.Box3; floor: boolean }[] = []
+  const cells = new Map<number, number[]>()
+  function run(x: number, s: number, toX: number, toS: number, half: number, layer: Layer = 0) {
+    const n = Math.ceil(Math.hypot(toX - x, toS - s) / 0.19)
+    for (let i = 0; i <= n; i++)
+      for (const k of half ? [-half, 0, half] : [0]) {
+        const a = x + ((toX - x) * i) / n + (toX === x ? k : 0),
+          z = s + ((toS - s) * i) / n + (toS === s ? k : 0)
+        if (!paths.clear(a, z, 0.317, layer)) continue
+        const y = paths.height(a, z, true, layer)
+        const body = new T.Box3(
+          new T.Vector3(a - 0.2, y + 0.24, -z - 0.2),
+          new T.Vector3(a + 0.2, y + 1.82, -z + 0.2),
+        )
+        const index = samples.push({ x: a, s: z, y, body, floor: false }) - 1
+        const id = Math.floor(a) * 128 + Math.floor(z)
+        if (!cells.has(id)) cells.set(id, [])
+        cells.get(id)!.push(index)
+      }
+  }
+  run(westGate + 1, HIGH, westBend, HIGH, 1.3)
+  run(westBend, HIGH, westBend, cascade.s, 1.3)
+  run(westBend, cascade.s, eastBend, cascade.s, 1.3)
+  run(eastBend, cascade.s, eastBend, tea.s, 1.3)
+  run(eastBend, tea.s, tea.x + 1.4, tea.s, 1.3)
+  run(tea.x + 1.4, tea.s, 17, tea.s, 0.97, 1)
+  run(stair.high, tea.s, stair.high, stair.door + 1, 0.71, 1)
+  run(stair.high, stair.door + 1, stair.high, stair.turn + 1.4, 0.71)
+  run(stair.high, stair.turn + 1.4, stair.low, stair.turn + 1.4, 0.71)
+  run(stair.low, stair.turn + 1.4, stair.low, tea.s, 0.71)
+  assert.ok(samples.length > 2400)
+  const triangle = new T.Triangle(),
+    bounds = new T.Box3(),
+    hit = new T.Vector3()
+  const ray = new T.Ray(new T.Vector3(), new T.Vector3(0, -1, 0))
+  for (const m of [...painter.scene.children, ...outdoor.scene.children]) {
+    if (!(m instanceof T.Mesh) || !m.geometry.index || m.name === 'Contact') continue
+    const vertices = m.geometry.attributes.position,
+      index = m.geometry.index.array
+    const { a, b, c } = triangle
+    for (let i = 0; i < index.length; i += 3) {
+      a.fromBufferAttribute(vertices, index[i])
+      b.fromBufferAttribute(vertices, index[i + 1])
+      c.fromBufferAttribute(vertices, index[i + 2])
+      bounds.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c)
+      if (bounds.min.z > -56 || bounds.max.z < -92 || bounds.max.y < 12 || bounds.min.y > 29.1) continue
+      for (let x = Math.floor(bounds.min.x - 0.2); x <= bounds.max.x + 0.2; x++)
+        for (let s = Math.floor(-bounds.max.z - 0.2); s <= -bounds.min.z + 0.2; s++) {
+          const ids = cells.get(x * 128 + s)
+          if (!ids) continue
+          for (const j of ids) {
+            const p = samples[j]
+            if (p.body.intersectsBox(bounds) && p.body.intersectsTriangle(triangle))
+              assert.fail(m.name + ' obstructs walk at ' + [p.x, p.s, p.y].map((v) => v.toFixed(2)))
+            if (p.floor || bounds.min.y > p.y + 0.08 || bounds.max.y < p.y - 0.08) continue
+            ray.origin.set(p.x, p.y + 0.09, -p.s)
+            if (ray.intersectTriangle(a, b, c, false, hit) && Math.abs(hit.y - p.y) < 0.08) p.floor = true
+          }
+        }
+    }
+  }
+  for (const p of samples)
+    assert.ok(p.floor, 'no supporting surface at ' + [p.x, p.s, p.y].map((v) => v.toFixed(2)))
+})
