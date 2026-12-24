@@ -136,4 +136,8 @@ Each of the eleven speakers has a greeting and two conversations per language, f
 - For new Chinese characters, install Python's `fonttools` and `brotli` packages and run `python3 scripts/subset-font.py /path/to/NotoSerifSC.ttf` with the [Noto Serif SC](https://fonts.google.com/noto/specimen/Noto+Serif+SC) variable font.
 - Run `npm test` and `npm run build` after updating the assets.
 
-The standalone file includes the Three.js, font and audio decoder licenses and [asset credits](./assets/CREDITS.md).
+## License
+
+The source code is available under the [MIT License](./LICENSE). Third-party textures, fonts and libraries keep their own licenses. See the [asset credits](./assets/CREDITS.md) for the textures, font and audio decoder. The voice recordings were generated with Fish Audio and are not covered by the MIT License. Check [Fish Audio's terms](https://fish.audio/) before reusing them.
+
+The standalone file includes the Three.js, font and audio decoder licenses and the asset credits.
