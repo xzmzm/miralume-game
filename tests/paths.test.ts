@@ -605,6 +605,28 @@ function surfaces(name: string) {
   return meshes
 }
 
+test('both arrows at every tide stair landing point into the open flights', () => {
+  const lights = surfaces('Tide steps light')
+  const ray = new T.Raycaster()
+  ray.far = reef.half
+  for (const side of banks) {
+    const x = side * reef.bend
+    for (const s of [reefGate(side).s, reef.hall]) {
+      const center = new T.Vector3(x, paths.height(x, s, false, REEF) + 1.6, -s)
+      for (const wall of [new T.Vector3(side, 0, 0), new T.Vector3(0, 0, s === reef.hall ? -1 : 1)]) {
+        const across = new T.Vector3(-wall.z, 0, wall.x)
+        for (const d of banks) {
+          // At mid-height only the tip of the illuminated chevron is solid.
+          ray.set(center.clone().addScaledVector(across, d * 0.13), wall)
+          const tip = ray.intersectObjects(lights, false).length > 0
+          const step = center.clone().addScaledVector(across, d * (reef.half + 1))
+          assert.equal(tip, paths.clear(step.x, -step.z, 0.32, REEF), 'arrow toward ' + step.toArray())
+        }
+      }
+    }
+  }
+})
+
 test('both descents and the bookshop floor are hidden behind the river bank', () => {
   const cliffs = surfaces('Karst cliff')
   const ray = new T.Raycaster()

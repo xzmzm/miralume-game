@@ -190,9 +190,13 @@ function tideCorner(b: Batch, side: Side, bottom: boolean) {
   b.box(center.clone().add(v(0, -0.132, 0)), h * 2, 0.264, h * 2, ivory, 'stone')
   b.box(center.clone().add(v(0, 4.56, 0)), h * 2 + 0.3, 0.18, h * 2 + 0.3, deep, 'stone')
   rose(b, center, 1.77)
-  for (const [yaw, tile] of [
-    [(-side * PI) / 2, bottom ? (side === -1 ? 19 : 20) : 16],
-    [bottom ? 0 : PI, bottom ? 16 : side === -1 ? 19 : 20],
+  // Facing the outer wall, turn toward the long flight. The other
+  // sign guides the reverse journey through the same corner.
+  const turn = bottom ? side : -side
+  const exit = side === -1 ? 19 : 20
+  for (const [yaw, tile, dir] of [
+    [(-side * PI) / 2, bottom ? exit : 16, turn],
+    [bottom ? 0 : PI, bottom ? 16 : exit, -turn],
   ]) {
     const at = (u: number, k: number, d: number) =>
       center.clone().add(v(cos(yaw) * u + sin(yaw) * d, k, cos(yaw) * d - sin(yaw) * u))
@@ -200,7 +204,6 @@ function tideCorner(b: Batch, side: Side, bottom: boolean) {
     for (const k of [0.36, 1.0, 3.51, 4.25])
       b.box(at(0, k, -h), h * 2 + 0.11, 0.106, 0.12, k > 3 ? bronze : teal, 'stone', yaw)
     label(b, at(0, 2.5, -h + 0.072), yaw, tile, 2.99, 0.766)
-    const dir = yaw === 0 ? -side : yaw === PI ? side : bottom ? -side : side
     for (const k of [-1, 1])
       b.beam(
         at(-0.22 * dir, 1.6 + 0.205 * k, -h + 0.05),
