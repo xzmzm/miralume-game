@@ -7,6 +7,8 @@ uniform vec2 planes;
 uniform float exposure;
 uniform float detail;
 uniform float fade;
+uniform float time;
+uniform float dusk;
 uniform highp sampler2DShadow sunDepth;
 uniform mat4 sunView;
 uniform mat4 eyeFrame;
@@ -45,13 +47,28 @@ float occlusion(float seed) {
 // Integrate light scattered by moisture between the eye and the first
 // opaque surface. The shadow pass already contains the terraces and trees.
 vec3 sunbeams(float seed){
-  if(detail<.5)return vec3(0.);
+  if(detail<.5 && eyeFrame[3].y>-.25)return vec3(0.);
   float z=linearDepth(tex);
   vec3 ray=point(tex,z);
   ray=mat3(eyeFrame)*vec3(ray.xy,-z);
   float path=length(ray);
   float d=min(68.,path);
   vec3 dir=ray/path;
+  if(eyeFrame[3].y<-.25){
+    // Converging shafts break up as the surface ripples. Keep the dry
+    // walk itself clear and let the light build up through open water.
+    float rays=0.;
+    float dist=min(25.,path);
+    for(int i=0;i<9;i++){
+      float travel=dist*(float(i)+seed)/9.;
+      vec3 sampleAt=eyeFrame[3].xyz+dir*travel;
+      vec2 p=sampleAt.xz-sampleAt.y*vec2(.4,.21);
+      float beam=sin(p.x*1.89+p.y*.9+sin(p.y+time*.33)*.46);
+      float slits=cos(p.y*1.37+.4*p.x+time*.21);
+      rays+=smoothstep(.81,1.71,beam+slits)*smoothstep(1.7,6.,travel)*smoothstep(-12.,-3.,sampleAt.y);
+    }
+    return vec3(.064,.31,.36)*rays*(dist/99.)*(1.-.73*dusk);
+  }
   float phase=max(0.,dot(dir,toSun));
   float strength=.000205+.00081*phase*phase+.0045*pow(phase,10.);
   vec3 start=(sunView*eyeFrame[3]).xyz*.5+.5;

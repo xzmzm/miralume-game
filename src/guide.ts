@@ -16,6 +16,8 @@ import {
 import { westGate, westBend, eastBend, tea, stair, cascade } from './circuit.ts'
 import type { Explorer } from './explorer.ts'
 import { PI, sin, cos, random, lerp } from './math.ts'
+import { observations, type NoteId } from './observations.ts'
+import { reef, ridge, reefGate, REEF, RIDGE } from './trails.ts'
 import { art } from './icons.ts'
 import { t, language, walkToLabel } from './locale.ts'
 
@@ -25,6 +27,11 @@ export interface Place extends Point {
   id: string
   hint: string
   yaw: number
+  note?: NoteId
+}
+function lookout(id: string, title: string, hint: string, note: NoteId): Place {
+  const { x, s, layer, yaw, icon } = observations.find((n) => n.id === note)!
+  return { id, title, hint, note, x, s, layer, yaw, symbol: icon }
 }
 export const locations: Place[] = [
   ...shops.map((sh, i) => ({
@@ -85,9 +92,15 @@ export const locations: Place[] = [
     yaw: 0.354,
     hint: 'Starting point',
   },
+  lookout('arcade', 'Riverglass Arcade', 'Underwater glass walk', 'shoal'),
+  lookout('grotto', 'Jellyfish Grotto', 'Luminous jellyfish', 'jellies'),
+  lookout('dome', 'Seabed Dome', 'Turtle lookout', 'turtle'),
+  lookout('mill', 'Windmill Meadow', 'West summit', 'mill'),
+  lookout('skybridge', 'Ribbon Skybridge', 'Ribbons and swallows', 'flock'),
+  lookout('scope', 'Brass Star Deck', 'East summit', 'scope'),
 ]
-const sx = (x: number) => +(324 + x * 6.43).toFixed(1)
-const sy = (s: number) => +(484 - s * 4.8).toFixed(1)
+const sx = (x: number) => +(324 + x * 5.87).toFixed(1)
+const sy = (s: number) => +(498 - s * 4.59).toFixed(1)
 const points = (list: Point[]) => list.map((p) => sx(p.x) + ',' + sy(p.s)).join(' ')
 export function mapArt() {
   const r = random(1364)
@@ -117,7 +130,7 @@ export function mapArt() {
   }
   for (const side of banks) {
     const edge = side === 1 ? 648 : 0
-    const sample = Array.from({ length: 148 }, (_, j) => 102 - j)
+    const sample = Array.from({ length: 158 }, (_, j) => 110 - j)
     const coast = sample.map((s) => ({
       s,
       x: side * (shore(side, s) + 2 + sin(s * 0.58) * 0.67 + cos(s * 0.19) * 1.74),
@@ -181,7 +194,7 @@ export function mapArt() {
   for (const b of bridges) {
     const l = sx(-shore(-1, b.s)),
       r = sx(shore(1, b.s)),
-      h = b.half * 9.6
+      h = b.half * 9.18
     svg +=
       '<rect x="' +
       (l - 1) +
@@ -212,26 +225,68 @@ export function mapArt() {
     <path d="${pier}" stroke="#846a47" stroke-width="14"/><path d="${pier}" stroke="#ebc98d" stroke-width="11"/>
   </g>`
   svg += `<g transform="translate(590 59)" text-anchor="middle" fill="#355754"><circle r="23" fill="none" stroke="currentColor"/><path d="M0-27 7 10 0 5 -7 10Z"/><path d="M0 23 5 9 0 7 -5 9Z" fill="#b8834c"/><text y="-30" font-size="13">${language === 'zh' ? '北' : 'N'}</text></g>
-    ${
-      language === 'zh'
-        ? '<text x="324" y="330" style="writing-mode:vertical-rl" text-anchor="middle" font-size="16" letter-spacing="6" fill="#205858">映光河</text>'
-        : '<text x="-332" y="326" font-size="14" letter-spacing="5" font-style="italic" text-anchor="middle" fill="#205858" transform="rotate(-90)">RÍO MIRALUME</text>'
-    }
+`
+  // The dotted turquoise line dives under the two streets. Copper stairs
+  // turn above the old galleries and meet at the suspension bridge.
+  const dive =
+    banks
+      .map((side) => {
+        const door = reefGate(side)
+        return `M${sx(side * door.gate)} ${sy(door.s)}H${sx(side * reef.bend)}V${sy(reef.hall)}H324`
+      })
+      .join(' ') + ` M324 ${sy(reef.dome)}V${sy(reef.grotto)}`
+  const climb = banks
+    .map(
+      (side) =>
+        `M${sx(side * ridge.entry)} ${sy(ridge.gate)}V${sy(ridge.turn)}H${sx(side * ridge.returnX)}V${sy(ridge.north)}`,
+    )
+    .join(' ')
+  const skyway = `M${sx(-ridge.inner)} ${sy(ridge.span)}H${sx(ridge.inner)}`
+  for (const side of banks) {
+    const r0 = sx(side * ridge.inner),
+      r1 = sx(side * ridge.outer)
+    const path = `M${r0} ${sy(ridge.span)}H${sx(side * 31)}V${sy(ridge.north)} M${sx(side * 31)} ${sy(ridge.span)} L${sx(side * 40)} ${sy(side < 0 ? 46 : 39)} M${sx(side * 31)} ${sy(ridge.span)}V${sy(34)}H${sx(side * 34)}`
+    svg += `<rect x="${Math.min(r0, r1)}" y="${sy(ridge.north)}" rx="18" width="${Math.abs(r1 - r0)}" height="${sy(ridge.south) - sy(ridge.north)}" fill="#b3c491" stroke="#879c6c" stroke-width="2"/>
+       <path d="${path}" fill="none" stroke="#faf0bd" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>`
+  }
+  svg += `<g fill="none" stroke-linejoin="round">
+      <path d="${climb}" stroke="#97512d" stroke-width="15"/><path d="${climb}" stroke="#ffe3aa" stroke-width="11"/>
+      <path d="${climb}" stroke="#be7743" stroke-dasharray="2 4" stroke-width="10"/>
+      <path d="${skyway}" stroke="#835a38" stroke-width="17"/><path d="${skyway}" stroke="#f4c586" stroke-width="13" stroke-dasharray="4 1"/>
+      <path d="${dive}" stroke="#fdf8e5" stroke-width="17"/>
+      <path d="${dive}" stroke="#197981" stroke-width="13"/>
+      <path d="${dive}" stroke="#acf7ee" stroke-width="3.5" stroke-dasharray="4 5"/>
+    </g>
     <polyline id="routeLine" fill="none" stroke-dasharray="5 4" stroke="#b34520" stroke-width="2.7" stroke-linecap="round"/>`
   for (const loc of locations) {
-    const x = sx(loc.x),
-      y = sy(loc.s) - (loc.layer ? 12 : 0),
+    const loft = loc.layer === 1
+    const x = sx(loc.x) + (loc.id === 'dome' ? 57 : 0),
+      y = sy(loc.s) + (loft ? -16 : loc.id === 'dome' ? 14 : 0),
       sg = Math.sign(loc.x)
-    const bridge = loc.symbol === 'bridge'
-    const tx = bridge ? 0 : loc.layer ? 43 : loc.id === 'boat' ? -99 : sg * 22
-    const ty = bridge ? -23 : loc.layer ? -45 : loc.id === 'boat' ? 25 : loc.id === 'start' ? -4 : 5
-    const alignment = bridge ? 'middle' : sg > 0 ? 'start' : 'end'
+    const center = ['high', 'low', 'cascade', 'mill', 'scope', 'skybridge'].includes(loc.id)
+    const tx = center ? 0 : loft ? 39 : loc.id === 'boat' ? -78 : (sg || 1) * 23
+    const ty =
+      loc.id === 'skybridge'
+        ? 35
+        : center
+          ? -24
+          : loft
+            ? -42
+            : loc.id === 'boat'
+              ? 15
+              : loc.id === 'grotto'
+                ? 43
+                : 5
+    const alignment = center ? 'middle' : sg >= 0 ? 'start' : 'end'
+    const fill = loc.layer === REEF ? '#086b77' : loc.layer === RIDGE ? '#995025' : '#1b514c'
+    if (loc.id === 'dome')
+      svg += `<path d="M324 ${sy(loc.s)} L${x} ${y}" stroke="#197981" stroke-width="2.1"/>`
     svg += `<g tabindex="0" role="button" data-dest="${loc.id}" aria-label="${walkToLabel(loc.title)}" class="dest" transform="translate(${x} ${y})">
       <title>${walkToLabel(loc.title)} · ${t(loc.hint)}</title>
       <path d="M0 0L${tx} ${ty - 5}" stroke="#736445" stroke-width="1.1" fill="none"/>
-      <circle r="26" fill="transparent" stroke="none"/>
+      <circle r="${loft || loc.id === 'nube' ? 20 : 28}" fill="transparent" stroke="none"/>
       <circle r="17.2" fill="#fbf5db" stroke="#b28a51" stroke-width="1.45"/>
-      <circle r="14.5" class="pin" fill="#1b514c"/>
+      <circle r="14.5" class="pin" fill="${fill}"/>
       <g stroke="#fff9dd" transform="translate(-9 -9) scale(.75)" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" fill="none">${art(loc.symbol)}</g>
       <text x="${tx}" y="${ty}" text-anchor="${alignment}" font-size="19" font-weight="600" fill="#233e39" stroke="#f4edda" stroke-width="5.9" stroke-linejoin="round" paint-order="stroke">${t(loc.title)}</text>
     </g>`
@@ -239,7 +294,7 @@ export function mapArt() {
   svg += `<g id="you" pointer-events="none"><circle r="12" fill="#fff6d7" stroke="#6f4f31" stroke-width="1"/><path d="M0-11 8 9 0 5 -8 9Z" fill="#dc5a2f" stroke="#98381f" stroke-width="1"/></g></svg>`
   return svg
 }
-export function refreshChart(player: Explorer, seen: Set<string>) {
+export function refreshChart(player: Explorer, seen: Set<string>, notes: Set<string>) {
   const q = (id: string) => document.getElementById(id)!
   q('you').setAttribute(
     'transform',
@@ -247,5 +302,9 @@ export function refreshChart(player: Explorer, seen: Set<string>) {
   )
   q('routeLine').setAttribute('points', points([player, ...player.route]))
   for (const dest of document.querySelectorAll<SVGGElement>('.dest'))
-    dest.classList.toggle('stamped', seen.has(dest.dataset.dest!))
+    dest.classList.toggle(
+      'stamped',
+      seen.has(dest.dataset.dest!) ||
+        notes.has(locations.find((loc) => loc.id === dest.dataset.dest)?.note || ''),
+    )
 }

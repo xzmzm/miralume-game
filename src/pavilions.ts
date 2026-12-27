@@ -2,7 +2,7 @@ import { Batch, type Surface } from './geo.ts'
 import { type RNG, PI, v, cos, sin, tint, lerp, random } from './math.ts'
 import { back, level, banks, shops, entrance, type Side } from './layout.ts'
 import { tea } from './circuit.ts'
-import { excavate, rockX } from './terrain.ts'
+import { excavate, clearTrails, rockX } from './terrain.ts'
 import { tree, hanging, rosette, shrub, clearRooms } from './botany.ts'
 import { rail, ivory, stucco, deep, bronze, iron } from './stonework.ts'
 import type { Painter } from './render.ts'
@@ -181,6 +181,7 @@ export function galleries(g: Painter) {
       const y = level(side, sh.s) + 5.47
       pavilion(b, r, side, sh.s, y, entrance(sh) - r(3.4, 4.5), sh.w * 0.59, 7.4, r.pick([0, 1]), true)
     }
+    clearTrails(b)
     clearRooms(b)
     b.finish(g.materials, g.scene, 1, 'Garden terrace')
     // Keep the original eastern skyline independent of the replaced tea pavilion.
@@ -216,10 +217,12 @@ export function galleries(g: Painter) {
     for (const [s, y, tip, extent] of layouts) {
       pavilion(b, r, side, s, y, tip, extent, r(6.9, 9.5), index % 3, y < 21)
       if (++index % 4 === 0) {
+        clearTrails(b)
         clearRooms(b)
         b.finish(g.materials, g.scene, 1, 'Cliff houses')
       }
     }
+    clearTrails(b)
     clearRooms(b)
     b.finish(g.materials, g.scene, 1, 'Cliff houses')
     for (const dir of [-1, 1]) {

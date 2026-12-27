@@ -204,8 +204,9 @@ export function foliageTexture() {
   return canvasTexture(ctx)
 }
 // A single atlas keeps lettering and ornaments readable without one material per sign.
+export const signHeight = 3072
 export function signTexture() {
-  const ctx = canvas(2048, 2048)
+  const ctx = canvas(2048, signHeight)
   const chinese = language === 'zh'
   const cream = '#ffe4a5'
   const signs = [
@@ -221,6 +222,16 @@ export function signTexture() {
     ['Nube Upstairs', 'TEA LOUNGE', '#375537'],
     ['Nube Downstairs', 'TEA COUNTER', '#613c26'],
     ['Sunspire Bridge', 'WEST PASSAGE', '#205661'],
+    ['Riverglass Arcade', 'UNDERWATER WALK', '#006b72'],
+    ['Jellyfish Grotto', 'SOUTH GALLERY', '#47407c'],
+    ['Seabed Dome', 'NORTH GALLERY', '#00716f'],
+    ['Lirio Terrace', 'WEST EXIT', '#435745'],
+    ['Sunwater Market', 'EAST EXIT', '#763d25'],
+    ['Windmill Meadow', 'WEST SUMMIT', '#7b4025'],
+    ['Brass Star Deck', 'EAST SUMMIT', '#343d75'],
+    ['Ribbon Skybridge', 'RIDGE CROSSING', '#994324'],
+    ['Cloudrest Point', 'WEST DESCENT', '#2b5237'],
+    ['Nube', 'EAST DESCENT', '#315349'],
   ]
   for (let i = 0; i < signs.length; i++) {
     ctx.save()
@@ -272,7 +283,7 @@ function housePrint(ctx: Ctx, color: number, title: string, tile: number) {
     ink = '#213c3a',
     gold = '#e3a664'
   ctx.save()
-  ctx.translate(tile * w, 1536)
+  ctx.translate(tile * w, signHeight - h)
   ctx.fillStyle = css(color)
   ctx.fillRect(0, 0, w, h)
   ctx.fillStyle = tile === 0 || tile === 5 ? paper : '#162e2a'

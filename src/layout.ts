@@ -1,4 +1,5 @@
 // Map coordinates are x (east) and s (upstream, i.e. -z). All units are metres.
+import type { Observation } from './observations.ts'
 import { abs, clamp, curve, ease, hypot, lerp, PI, sin, min, max } from './math.ts'
 import {
   HIGH,
@@ -17,11 +18,27 @@ import {
   stairHeight,
   type Layer,
 } from './circuit.ts'
+import {
+  REEF,
+  RIDGE,
+  reef,
+  reefGate,
+  lobbyMargin,
+  reefHeight,
+  reefMargin,
+  reefDistrict,
+  ridge,
+  inSummitRoom,
+  trailhead,
+  ridgeHeight,
+  ridgeMargin,
+  ridgeDistrict,
+} from './trails.ts'
 export { HIGH, SUMMIT }
 export type Side = -1 | 1
 export const banks: Side[] = [-1, 1]
 export const SOUTH = -29,
-  NORTH = 73,
+  NORTH = ridge.gate,
   LOW = -19
 export const quay = { s: -26.61, half: 1.56, x: -6.89, edge: -4.32, deck: 0.67, treads: 23 }
 export function quayLevel(x: number, s: number, stepped = false) {
@@ -85,7 +102,7 @@ export function back(side: Side, s: number) {
 }
 // Flights are described once for the mesh, stair gait, collision and map.
 export function baseLevel(side: Side) {
-  return side === -1 ? 6.8 : 4.32
+  return reefGate(side).y
 }
 export function flights(side: Side) {
   const lo = baseLevel(side),
@@ -213,6 +230,7 @@ export interface Spot {
   radius: number
   label: string
   shop?: Shop
+  note?: Observation
   seat?: number
   look?: number
   cup?: { x: number; y: number; z: number }
@@ -232,7 +250,9 @@ export class Paths {
   }
   // Positive inside the floor. The river and cliff edges are continuous, including the bridge joins.
   margin(x: number, s: number, layer: Layer = 0) {
-    if (layer) return loftMargin(x, s)
+    if (layer === REEF) return reefMargin(x, s)
+    if (layer === RIDGE) return ridgeMargin(x, s)
+    if (layer === 1) return loftMargin(x, s)
     const side: Side = x < 0 ? -1 : 1,
       r = abs(x)
     const shop = shopAt(side, s)
@@ -250,11 +270,14 @@ export class Paths {
       const jetty = min(s + 30.62, -22.6 - s, x - quay.x, quay.edge - x)
       d = max(d, steps, jetty)
     }
-    if (s > 56) d = max(d, galleryMargin(x, s), stairMargin(x, s))
+    if (s < 5) d = max(d, lobbyMargin(x, s))
+    if (s > 56) d = max(d, galleryMargin(x, s), stairMargin(x, s), trailhead(x, s))
     return d
   }
   height(x: number, s: number, stepped = false, layer: Layer = 0) {
-    if (layer) return tea.y
+    if (layer === REEF) return reefHeight(x, s, stepped)
+    if (layer === RIDGE) return ridgeHeight(x, s, stepped)
+    if (layer === 1) return tea.y
     if (s > 56) {
       if (s > 82 || x < westGate || x > tea.x + 0.4) return galleryHeight(x, s, stepped)
       if (s > stair.door + 0.26 && x > stair.low - stair.half - 0.44) return stairHeight(x, s, stepped)
@@ -326,7 +349,44 @@ export class Paths {
     return { x, s, layer }
   }
   cameraSolid(x: number, y: number, s: number, layer: Layer = 0) {
-    if (layer && x < tea.center && loftMargin(x, s) < 0.07) return true
+    // Test the whole camera arm against the same doorway on both sides
+    // of each seam. The summit camera can swing out over a low railing.
+    const door = reefGate(x < 0 ? -1 : 1)
+    if (layer === REEF || (s < 5 && abs(s - door.s) < reef.half - 0.2 && abs(x) > door.gate - 1.2)) {
+      if (abs(x) < door.gate - 0.05 && y > door.y && abs(s - door.s) < reef.half) return false
+      const d = reefMargin(x, s)
+      const dy = y - reefHeight(x, s)
+      const open = abs(x) < door.gate + 1.2 && abs(s - door.s) < reef.half - 0.23 && y >= door.y
+      return (!open && d < 0.19) || dy < 0.21 || dy > min(4.18, 2.18 + max(d, 0.2) * 1.66)
+    }
+    if ((layer === RIDGE && !(s < 72.7 && s > 63 && abs(x) < 21)) || (s >= 72.7 && trailhead(x, s) > 0.08)) {
+      const dy = y - ridgeHeight(x, s)
+      if (dy > 2.66 && inSummitRoom(x, s, 0.28)) return true
+      if (dy < 0.22 && ridgeMargin(x, s) > -0.44) return true
+      if (s > 73 && s < ridge.turn - ridge.half && abs(x) < 22 && abs(x) > ridge.entry + ridge.half + 0.15)
+        return true
+      if (s > 58.5 && abs(x) > ridge.returnX + ridge.half + 0.14) return true
+      if (s > ridge.turn + ridge.half + 0.21) return true
+      for (const b of this.rects)
+        if (
+          b.layer === RIDGE &&
+          b.camera &&
+          dy < b.h + 0.18 &&
+          abs(x - b.x) < b.w + 0.2 &&
+          abs(s - b.s) < b.d + 0.2
+        )
+          return true
+      for (const b of this.discs)
+        if (
+          b.layer === RIDGE &&
+          b.camera &&
+          dy < b.h + 0.18 &&
+          (x - b.x) ** 2 + (s - b.s) ** 2 < (b.r + 0.2) ** 2
+        )
+          return true
+      return false
+    }
+    if (layer === 1 && x < tea.center && loftMargin(x, s) < 0.07) return true
     if (s > 56) {
       const solid = circuitSolid(x, y, s)
       if (solid !== undefined) return solid
@@ -353,7 +413,9 @@ export class Paths {
   }
 }
 export function district(x: number, s: number, layer: Layer = 0) {
-  if (layer) return 'Nube Upstairs'
+  if (layer === REEF) return reefDistrict(x, s)
+  if (layer === RIDGE) return ridgeDistrict(x, s)
+  if (layer === 1) return 'Nube Upstairs'
   if (s > 56) {
     if (onSpan(x, s)) return 'Cascade Bridge'
     if (x < westGate || (s > 82 && x < cascade.left)) return 'Sunspire Passage'

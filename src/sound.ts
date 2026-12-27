@@ -1,5 +1,6 @@
 import { type Explorer } from './explorer.ts'
 import { inPassage, inStairwell } from './circuit.ts'
+import { reef, ridge, REEF, RIDGE } from './trails.ts'
 import { falls } from './terrain.ts'
 import { shopAt, entrance } from './layout.ts'
 import { clamp, random, cos, sin, hypot, min, abs } from './math.ts'
@@ -25,6 +26,7 @@ export class Soundscape {
   hiss?: GainNode
   hum?: GainNode
   pan?: StereoPannerNode
+  bubblesAt = 0
   birdsAt = 2.7
   tonesAt = 5.6
   nextWash = 0
@@ -191,9 +193,18 @@ export class Soundscape {
     const ctx = this.ctx,
       r = this.r
     const shop = shopAt(p.x < 0 ? -1 : 1, p.s),
-      stonePassage = inPassage(p.x, p.s),
-      wooden = !stonePassage && (p.layer || inStairwell(p.x, p.s) || (shop && abs(p.x) > entrance(shop))),
-      inside = stonePassage || wooden
+      stonePassage = !p.layer && inPassage(p.x, p.s),
+      depths = p.layer === REEF && p.y < -3.5,
+      alpine = p.layer === RIDGE,
+      inside =
+        p.layer === REEF ||
+        p.layer === 1 ||
+        (!p.layer && (stonePassage || inStairwell(p.x, p.s) || (shop && abs(p.x) > entrance(shop)))),
+      wooden = alpine
+        ? abs(p.x) < ridge.inner
+        : p.layer === REEF
+          ? abs(p.x) < reef.mouth && p.district === 'Riverglass Arcade'
+          : !stonePassage && inside
     if (p.footstep && !paused && !boat) this.step(!!wooden || (p.s < -25 && abs(p.x) < 13), p.running)
     if (paused || t > this.nextWash) {
       this.nextWash = t + 0.1
@@ -208,24 +219,44 @@ export class Soundscape {
         pan += ((dx * cos(p.yaw) - ds * sin(p.yaw)) / Math.max(d, 0.3)) * weight
       }
       const wind = 0.86 + 0.11 * sin(t * 0.53) + 0.06 * cos(t * 0.73)
-      const factor = (inside ? 0.23 : 1) * (paused ? 0.47 : 1) * wind
+      const breeze = (paused ? 0.47 : 1) * wind
+      const factor = (depths ? 0.054 : inside ? 0.23 : alpine ? 0.72 : 1) * breeze
       // Soften the falls by 6 dB, with a little more cut on the bright spray.
       // Keep the low river and boat layer independent.
       const waterfall = factor * 0.5
       this.pan!.pan.setTargetAtTime(clamp((pan / near) * 0.69, -0.87, 0.87), ctx.currentTime, 0.36)
-      this.rush!.gain.setTargetAtTime(waterfall * (0.058 + min(0.61, near * 0.29)), ctx.currentTime, 0.28)
+      this.rush!.gain.setTargetAtTime(
+        waterfall * (0.058 + min(0.61, near * 0.29)) + (alpine ? 0.075 * breeze : 0),
+        ctx.currentTime,
+        0.28,
+      )
       this.hiss!.gain.setTargetAtTime(
         waterfall * 0.7 * (0.039 + min(0.41, near * 0.21)),
         ctx.currentTime,
         0.19,
       )
       this.hum!.gain.setTargetAtTime(
-        (boat ? 0.32 + 0.07 * sin(t * 2.2) : 0.135) * factor,
+        depths
+          ? (0.243 + 0.041 * cos(t * 0.69)) * breeze
+          : (boat ? 0.32 + 0.07 * sin(t * 2.2) : alpine ? 0.251 : 0.135) * factor,
         ctx.currentTime,
         0.42,
       )
     }
     if (paused) return
+    if (depths) {
+      // Air pockets rising outside the glass. The pitch rises briefly
+      // as each bubble leaves the plume and collapses.
+      if (t > this.bubblesAt) {
+        this.bubblesAt = t + r(1.06, 4.66)
+        const side = r(-0.81, 0.81)
+        for (let i = 0; i < r(2, 6); i++) {
+          const f = r(208, 699)
+          this.tone(f, 0.096, r(0.006, 0.015), i * 0.119, f * r(1.6, 2.17), side, 0.007)
+        }
+      }
+      return
+    }
     if (t > this.birdsAt) {
       this.birdsAt = t + r(6.1, 15.2)
       const f = r(1850, 3190),

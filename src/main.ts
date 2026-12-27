@@ -1,3 +1,12 @@
+import { Group } from 'three'
+import { ridgeTrails, skybridge } from './highlands.ts'
+import { workshops } from './workshops.ts'
+import { summits } from './summits.ts'
+import { tideSteps } from './trailwork.ts'
+import { underwaterWalk } from './aquarium.ts'
+import { marineLife } from './marine.ts'
+import { seabed } from './seafloor.ts'
+import { addObservations } from './observations.ts'
 import { Painter } from './render.ts'
 import { buildLand } from './terrain.ts'
 import { addRiver, addFalls } from './water.ts'
@@ -38,11 +47,25 @@ async function start() {
   markets(painter, paths)
   hotDrinks(painter, paths)
   gardens(painter, paths)
-  await advance(74)
+  tideSteps(painter)
+  ridgeTrails(painter)
+  skybridge(painter)
+  const turnSails = summits(painter, paths)
+  const animateRooms = workshops(painter, paths)
+  await advance(71)
+  const reef = new Group()
+  underwaterWalk(painter, paths, reef)
+  seabed(painter, reef)
+  const swim = marineLife(painter, reef)
+  reef.traverse((object) => object.layers.set(5))
+  painter.scene.add(reef)
+  addObservations(paths)
+  await advance(78)
   const fleet = new Fleet(painter, paths, addRiver(painter))
   addFalls(painter)
   wildlife(painter)
   const player = new Explorer(painter, paths)
+  player.body.root.traverse((object) => object.layers.enable(5))
   groundLight(painter, paths)
   const shade = movingShade(painter, player)
   const sound = new Soundscape()
@@ -61,7 +84,12 @@ async function start() {
     const paused = ui.paused
     if (paused && still && !painter.needsFrame && !painter.shadowDirty) return
     still = paused
-    if (!paused) t += dt
+    if (!paused) {
+      t += dt
+      const started = ui.notes.has('mill')
+      const angle = turnSails(dt, started)
+      animateRooms(dt, t, angle, started, player.observing?.id === 'orrery')
+    }
     if (!fleet.riding && !paused) player.update(dt, t, ui.mode === 'message')
     if (!paused) fleet.update(dt, t, player)
     if (prevRide && !fleet.riding) ui.notice('Back at Willow Quay')
@@ -70,6 +98,7 @@ async function start() {
     painter.showTraveler = player.body.root.visible
     ui.update(dt)
     sound.update(t, player, fleet.riding, paused)
+    if (!paused && player.y < -3.5) swim(t, player.seat)
     if (draw) painter.draw(t, player.body.root.position)
   }
   const loop = () => {

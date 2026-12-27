@@ -6,7 +6,7 @@ import type { Layer } from './circuit.ts'
 import { Paths } from './layout.ts'
 import { bronze, ivory, iron } from './stonework.ts'
 import { shrub } from './botany.ts'
-import { tileUV } from './atlas.ts'
+import { signHeight, tileUV } from './atlas.ts'
 
 export function label(
   b: Batch,
@@ -25,7 +25,7 @@ export function label(
     .add(v(0, -h * 0.5, 0))
   const edge = left.clone().addScaledVector(right, width),
     top = v(0, h, 0)
-  const [u, w, U, W] = tileUV(tile, 2, 2048 / 192, 0.0013)
+  const [u, w, U, W] = tileUV(tile, 2, signHeight / 192, 0.0013)
   if (frame)
     b.box(p.clone().addScaledVector(front, -0.049), width + 0.087, h + 0.087, 0.091, 0x955d30, 'oak', yaw)
   b.geo('print').quad(
@@ -60,10 +60,10 @@ export function framedPrint(b: Batch, p: V, yaw: number, i: number, height: numb
     a.clone().add(up),
     0xe8d6b2,
     (i * 340 + 336) / 2048,
-    508 / 2048,
+    508 / signHeight,
     0xe8d6b2,
     (i * 340 + 4) / 2048,
-    4 / 2048,
+    4 / signHeight,
   )
 }
 export function umbrella(b: Batch, p: V, radius: number, accent: number) {
@@ -259,7 +259,15 @@ export function table(
     })
   }
 }
-export function bench(b: Batch, paths: Paths, p: V, yaw: number, withSeat = true) {
+export function bench(
+  b: Batch,
+  paths: Paths,
+  p: V,
+  yaw: number,
+  withSeat = true,
+  layer: Layer = 0,
+  caption = 'Sit and watch the river',
+) {
   const at = (u: number, h: number, w: number) =>
     v(p.x + u * cos(yaw) + w * sin(yaw), p.y + h, p.z - u * sin(yaw) + w * cos(yaw))
   const plank = 0xa05c36
@@ -272,14 +280,15 @@ export function bench(b: Batch, paths: Paths, p: V, yaw: number, withSeat = true
     b.rod(at(0.87 * d, 0.387, -0.23), at(0.87 * d, 0.387, 0.235), 0.047, 0.047, iron, 'gold')
     b.box(at(0.87 * d, 0.655, 0.014), 0.107, 0.044, 0.504, plank, 'oak', yaw)
   }
-  paths.box(p.x, -p.z, 0.59 + 1.56 * Math.abs(cos(yaw)), 0.59 + 1.56 * Math.abs(sin(yaw)), 1)
+  paths.box(p.x, -p.z, 0.59 + 1.56 * Math.abs(cos(yaw)), 0.59 + 1.56 * Math.abs(sin(yaw)), 1, false, layer)
   if (withSeat) {
     const spot = at(0, 0, 0.15)
     paths.spots.push({
       x: spot.x,
       s: -spot.z,
       radius: 1.95,
-      label: 'Sit and watch the river',
+      layer,
+      label: caption,
       seat: yaw,
       kind: 'seat',
     })

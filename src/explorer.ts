@@ -1,9 +1,12 @@
 import * as T from 'three'
 import type { Painter } from './render.ts'
-import { v, PI, atan2, cos, sin, clamp, hypot, min, max, lerp, wrapAngle, damp, ease } from './math.ts'
+import { v, PI, abs, atan2, cos, sin, clamp, hypot, min, max, lerp, wrapAngle, damp, ease } from './math.ts'
 import { Paths, shore, shopAt, entrance, counterSign, district, type Spot } from './layout.ts'
-import { inPassage, inStairwell, tea, layerAt, type Layer } from './circuit.ts'
+import { REEF, RIDGE, reef, ridge, inSummitRoom } from './trails.ts'
+import { inPassage, inStairwell, layerAt, type Layer } from './circuit.ts'
 import { Routes, type Point, distance } from './routes.ts'
+import { frameNote } from './encounters.ts'
+import type { Observation } from './observations.ts'
 import { Walker } from './walker.ts'
 import { Neighbours, type Local } from './townsfolk.ts'
 export type Nearby = { label: string; local?: Local; spot?: Spot }
@@ -35,6 +38,18 @@ export class Explorer {
   vs = 0
   route: Point[] = []
   destination = ''
+  jogging = false
+  // Lengths beyond each waypoint in reverse order. Advancing to a new
+  // waypoint only changes the (short) leg from the traveler's feet.
+  private remaining: number[] = []
+  get metersLeft() {
+    if (!this.route.length) return 0
+    return this.remaining[this.route.length - 1] + this.legLength(this, this.route[0])
+  }
+  private legLength(a: Point, b: Point) {
+    const h = (p: Point) => this.paths.height(p.x, p.s, false, p.layer)
+    return Math.hypot(a.x - b.x, a.s - b.s, h(a) - h(b))
+  }
   arrivalYaw: number | undefined
   arrived = ''
   stalled = 0
@@ -46,6 +61,8 @@ export class Explorer {
   seatedAt: Point | undefined
   nearby: Nearby | undefined
   talking: Local | undefined
+  observing?: Observation
+  private time = 0
   moving = false
   photo = false
   fov = 61
@@ -96,6 +113,8 @@ export class Explorer {
   }
   stop() {
     this.route.length = 0
+    this.remaining.length = 0
+    this.jogging = false
     this.destination = ''
     this.arrivalYaw = undefined
     this.goalRing.visible = false
@@ -107,6 +126,11 @@ export class Explorer {
     if (!route.length) return false
     this.stop()
     this.route = route
+    let ahead = 0
+    for (let i = route.length - 1; i >= 0; i--) {
+      this.remaining.push(ahead)
+      if (i > 0) ahead += this.legLength(route[i], route[i - 1])
+    }
     this.destination = name
     this.arrivalYaw = yaw
     this.assist = false
@@ -124,15 +148,22 @@ export class Explorer {
       this.g.camera,
     )
     const pos = v()
+    const layers: Layer[] = [RIDGE, 1, 0]
+    if (this.layer === REEF) layers.unshift(REEF)
+    else layers.push(REEF)
     for (let d = 0.19; d < 128; d += min(0.18, 0.042 + 0.002 * d)) {
       ray.ray.at(d, pos)
       const x = pos.x,
         s = -pos.z
-      const layer =
-        Math.abs(pos.y - tea.y) < 0.32 && this.paths.margin(x, s, 1) >= -0.05 ? layerAt(x, s, 1) : 0
-      const h = this.paths.height(x, s, false, layer)
-      if (this.paths.margin(x, s, layer) >= -0.05 && pos.y < h + 0.04 && pos.y > h - 0.31) {
-        return this.walkTo({ x, s, layer })
+      for (const candidate of layers) {
+        // The river is opaque from the street. A tap on the water should
+        // never send someone to the glass floor directly underneath it.
+        if (candidate === REEF && this.layer !== REEF && abs(x) < reef.mouth && pos.y < 0) continue
+        if (this.paths.margin(x, s, candidate) < -0.05) continue
+        const h = this.paths.height(x, s, false, candidate)
+        if (pos.y < h + 0.04 && pos.y > h - 0.31) {
+          return this.walkTo({ x, s, layer: layerAt(x, s, candidate) })
+        }
       }
     }
     return false
@@ -201,6 +232,7 @@ export class Explorer {
     return found
   }
   update(dt: number, t: number, frozen = false) {
+    this.time = t
     this.timeSinceLook += dt
     const pressed = (name: string) => (this.keys.has(name) ? 1 : 0)
     const leftRight = pressed('ArrowRight') - pressed('ArrowLeft')
@@ -229,7 +261,7 @@ export class Explorer {
       dx = (sin(theta) * z + cos(theta) * x) / len
       ds = (cos(theta) * z - sin(theta) * x) / len
     }
-    let speed = this.running ? 5.18 : 2.19
+    let speed = this.running ? 5.18 : this.jogging ? 4.08 : 2.19
     if (!input && !frozen && this.route.length) {
       let target = this.route[0],
         d = distance(target, this)
@@ -238,7 +270,16 @@ export class Explorer {
         if (!this.route.length) {
           if (this.arrivalYaw !== undefined) {
             this.desiredYaw = this.arrivalYaw
+            // Keep the shoulder camera between the cables at midspan.
+            // Look towards the far end instead of turning the walker back.
+            if (this.layer === RIDGE && abs(this.x) < ridge.inner) {
+              if (sin(this.heading) < 0) this.desiredYaw -= PI
+              this.desiredPitch = -0.048
+            }
             this.heading = PI - this.desiredYaw
+            if (this.layer === RIDGE && this.x < -ridge.inner && !inSummitRoom(this.x, this.s))
+              this.desiredPitch = -0.29
+            if (this.layer === REEF && this.y < -7) this.desiredPitch = -0.087
           }
           this.arrived = this.destination
           this.stop()
@@ -265,7 +306,7 @@ export class Explorer {
         }
       }
     }
-    if (this.s > 26 && this.s < 56) speed *= 0.878
+    if (!this.layer && this.s > 26 && this.s < 56) speed *= 0.878
     this.yaw +=
       wrapAngle(this.desiredYaw - this.yaw) * (1 - Math.exp(-dt * (this.timeSinceLook < 0.26 ? 24 : 5.5)))
     this.pitch = damp(this.pitch, this.desiredPitch, 18, dt)
@@ -291,7 +332,9 @@ export class Explorer {
       this.stalled += dt
       if (this.stalled > 0.36) {
         const end = this.route[this.route.length - 1]
+        const jogging = this.jogging
         if (!this.walkTo(end, this.destination, this.arrivalYaw)) this.stop()
+        else this.jogging = jogging
       }
     }
     this.y = this.paths.height(this.x, this.s, false, this.layer)
@@ -372,6 +415,11 @@ export class Explorer {
     cam.updateProjectionMatrix()
   }
   updateCamera(dt: number) {
+    if (this.observing) {
+      this.body.root.visible = false
+      frameNote(this.g.camera, this.observing.id, this.time)
+      return
+    }
     if (this.talking) {
       this.frameConversation(this.talking)
       return
@@ -385,11 +433,15 @@ export class Explorer {
       side = x < 0 ? -1 : 1
     const shop = shopAt(side, s, 0.37)
     const indoors =
-      inPassage(x, s) || inStairwell(x, s) || this.layer || (!!shop && Math.abs(x) > entrance(shop) - 0.26)
+      this.layer === REEF ||
+      this.layer === 1 ||
+      (this.layer === RIDGE && inSummitRoom(x, s, 1)) ||
+      (!this.layer &&
+        (inPassage(x, s) || inStairwell(x, s) || (!!shop && Math.abs(x) > entrance(shop) - 0.26)))
     const ahead = (d: number) => {
       const u = x + sy * d,
         w = s + cy * d
-      if (s > 56 && this.paths.margin(u, w, this.layer) < 0) return y
+      if ((s > 56 || this.layer) && this.paths.margin(u, w, this.layer) < 0) return y
       return this.paths.height(u, w, false, this.layer)
     }
     const slope = (ahead(1.91) - ahead(-1.91)) / 3.82

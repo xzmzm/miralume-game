@@ -175,11 +175,15 @@ export class Controller {
       if (mode === 'walk') ui.interact()
       else if (mode === 'photo') ui.savePhoto()
       else this.activate()
-    } else if (mode === 'message') return
-    else if (button === VIEW || (button === Y && mode !== 'photo')) ui.action('map')
+    } else if (mode === 'message') {
+      if (button === X) ui.action('dial')
+      return
+    } else if (button === VIEW || (button === Y && mode !== 'photo')) ui.action('map')
     else if (button === X) ui.action(mode === 'photo' ? 'lightNext' : 'photo')
-    else if (button === L3 && mode === 'walk') this.runLatch = !this.runLatch
-    else if (button === R3 && mode === 'walk') ui.toggleHidden()
+    else if (button === L3 && mode === 'walk') {
+      if (p.route.length) ui.action('pace')
+      else this.runLatch = !this.runLatch
+    } else if (button === R3 && mode === 'walk') ui.toggleHidden()
     if (ui.mode !== mode) this.focusFirst()
   }
   private focused() {

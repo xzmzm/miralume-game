@@ -1,3 +1,4 @@
+import { reefGate } from './trails.ts'
 import { Batch } from './geo.ts'
 import { boulder, rockX, excavate } from './terrain.ts'
 import { v, random, type RNG, sin, cos, lerp, PI, TAU } from './math.ts'
@@ -188,6 +189,10 @@ export function gardens(g: Painter, paths: Paths) {
   ])
     planterTree(b, r, paths, x, s, rad, h, lean)
   clearRooms(b)
+  b.trim(['leaf', 'bark'], (x, y, z) => {
+    const door = reefGate(x < 0 ? -1 : 1)
+    return Math.abs(x) > 13 && Math.abs(z + door.s) < 2.21 && y < door.y + 4.9
+  })
   b.finish(g.materials, g.scene, 1, 'Orchard')
   belvedere(b, paths)
   b.finish(g.materials, g.scene, 1, 'Cloudrest')

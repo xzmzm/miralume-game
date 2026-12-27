@@ -30,13 +30,15 @@ void main() {
   // Near foliage can sweep between the shoulder camera and its subject.
   // A narrow dithered cutout protects the view without snapping the
   // camera forward every time it passes beneath a tree.
-  #if defined(LEAF) || defined(BARK) || defined(PRINT) || defined(GOLD) || defined(LIGHT)
+  #if defined(LEAF) || defined(BARK) || defined(PRINT) || defined(OAK) || defined(GOLD) || defined(LIGHT)
     if(reflection<.5){
       vec3 delta=world-cameraPosition;
       float d2=dot(delta,delta);
       if(d2<69.){
         float keep=1.;
-        #if defined(LEAF) || defined(BARK)
+        #if defined(OAK) || defined(PRINT)
+          keep=smoothstep(.08,.44,d2);
+        #elif defined(LEAF) || defined(BARK)
           keep=smoothstep(.32,1.45,d2);
         #endif
         if(traveler.w>.5){
@@ -128,6 +130,22 @@ void main() {
   #elif defined(INK)
     emission=base*base*.5;
   #elif defined(PANE) || defined(WINDOW)
+    #ifdef PANE
+      if(world.y<-.1){
+        // The glass reflects the curved roof and the warm handrail lights
+        // at glancing angles, remaining clear when looking straight out.
+        vec3 ray=reflect(-eye,n);
+        float f=pow(1.-facing,3.);
+        float stripe=pow(.5+.5*sin(24.*ray.y+1.4*ray.x+sin(world.z*.55)),20.);
+        vec3 tint=mix(vec3(.008,.16,.23),vec3(.3,.87,.94),.45+.42*ray.y);
+        float gleam=pow(max(0.,dot(ray,normalize(vec3(.42,1.,-.24)))),28.);
+        vec2 edge=min(vUv,1.-vUv);
+        float seam=1.-smoothstep(.0007,.003,min(edge.x,edge.y));
+        vec3 glow=tint*(.48+stripe*.47)+vec3(.6,1.,1.)*(gleam+seam*.38);
+        gl_FragColor=vec4(glow*(1.-.37*dusk),.046+.26*f+.091*stripe+.14*seam+.13*gleam);
+        return;
+      }
+    #endif
     vec3 ref=reflect(-eye,n);
     float f=pow(1.-facing,2.);
     float reflectedLight=.21+.61*smoothstep(-.2,.8,ref.y)+.28*noise2(ref.xy*6.);
@@ -185,6 +203,14 @@ void main() {
       ambient+=vec3(1.16,.62,.27)*falloff*falloff*(.77+lampStrength*.23);
     }
   #endif
+  // Bounced light from the mill's lanterns and the miniature sun.
+  if (world.y>59.8 && world.y<64.) {
+    vec3 delta=world-(world.x<0.?vec3(-43.5,61.8,-47.28):vec3(43.35,61.8,-39.4));
+    float radius=world.x<0.?3.49:4.27;
+    float room=1.-smoothstep(radius-.59,radius,length(delta.xz));
+    ambient+=room*(world.x<0.?vec3(.9,.52,.29):vec3(.29,.43,.68));
+    ambient+=vec3(.9,.57,.17)*room*max(0.,1.-length(delta)/2.76);
+  }
   vec2 lampUV=(vec2(world.x,-world.z)*14.+vec2(512.,476.))/vec2(1024.,1792.);
   #if !defined(CLIFF) && !defined(MOSS) && !defined(BARK)
     if(world.z < -54. && world.y > 11. && world.y < 32.){
@@ -193,13 +219,28 @@ void main() {
     }
   #endif
   #if defined(PAVING) || defined(OAK)
-    if(abs(n.y)>.63 && world.y < 26.7) {
+    if(abs(n.y)>.63 && world.y < 26.7 && world.y>0. && abs(world.x)<27.5) {
       vec2 lightTex=texture2D(floorLight,lampUV).rg;
       ao*=.265+.735*lightTex.g;
       ambient+=lightTex.r*vec3(.59,.22,.056)*(.06+.33*dusk);
       direct*=.68+.32*lightTex.g;
     }
   #endif
+  if(world.y<.18 && reflection<.5 && cameraPosition.y<2.){
+    float f=smoothstep(-.12,2.,-world.y);
+    float water=causticNet(world);
+    float top=.55+.45*n.y;
+    vec3 diffuse=vec3(.17,.37,.46)+top*vec3(.42,.49,.46);
+    float outside=1.-smoothstep(20.,24.,abs(world.x));
+    ambient=mix(ambient,diffuse*(1.-dusk*.38),f);
+    direct=mix(direct,vec3(.21,.78,.89)*(.45+2.63*water)*outside*(1.-dusk*.67),f);
+    emission+=f*outside*(vec3(.058,.54,.64)*water*(.17+.54*top))*(.34+base*base);
+  }
+  // Indirect light from the lanterns in the sloped, tiled entry halls.
+  if (abs(world.x)>19. && world.y<11. && world.z<9. && world.z>-31.5) {
+    float inside=smoothstep(19.,23.,abs(world.x));
+    ambient+=inside*vec3(.47,.27,.105)*(.5+.33*sin(world.z*1.47+world.x*.94)+.19*lampStrength);
+  }
   vec3 rgb=base*base*(ambient*ao+direct*ld)+spec*direct+emission;
   gl_FragColor=vec4(air(rgb,world,eye),alpha);
 }

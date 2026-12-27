@@ -19,6 +19,9 @@ float wave(vec2 p,float t) {
   return n;
 }
 void main() {
+  // The plane extends far under the cliffs. Stop it before the dry
+  // stairwells that descend outside the river channel.
+  if(abs(world.x)>24. && world.z<10. && world.z>-34.)discard;
   vec3 eye=normalize(cameraPosition-world);
   float t=time;
   vec2 p=world.xz;

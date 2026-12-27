@@ -119,6 +119,7 @@ export class Painter {
     lampStrength: 1,
     time: 0,
     reflection: 0,
+    scope: 0,
     dusk: 0,
     traveler: new T.Vector4(0, 0, 0, 1),
     inn: shops.map(
@@ -147,6 +148,8 @@ export class Painter {
       detail: 1,
       exposure: 1,
       fade: 1,
+      time: 0,
+      dusk: 0,
       sunDepth: this.sun.tex,
       sunView: this.sun.mat,
       eyeFrame: this.camera.matrixWorld,
@@ -198,6 +201,7 @@ export class Painter {
         { depthWrite: false, side: T.BackSide },
       ),
     )
+    this.sky.layers.enable(5)
     this.sky.frustumCulled = false
     this.sky.renderOrder = 4
     this.scene.add(this.sky)
@@ -292,7 +296,7 @@ export class Painter {
     this.post.uniforms.scatter.value = l.sun
     this.uniforms.skylight.value = l.sky
     this.uniforms.horizon.value = l.fog
-    this.uniforms.dusk.value = [0, 0.29, 1][mode]
+    this.post.uniforms.dusk.value = this.uniforms.dusk.value = [0, 0.29, 1][mode]
     this.uniforms.lampStrength.value = l.lamp
     this.post.uniforms.exposure.value = l.exposure
     this.shadowDirty = true
@@ -367,7 +371,15 @@ export class Painter {
   }
   draw(t: number, focus: V) {
     const r = this.renderer
-    this.uniforms.time.value = t
+    this.post.uniforms.time.value = this.uniforms.time.value = t
+    // Marine life is only visible from the galleries, never through the
+    // reflective river above. Keep it out of shadows and mirror renders.
+    if (focus.y > 37) this.camera.layers.enable(6)
+    else this.camera.layers.disable(6)
+    if (focus.y < -3.5) this.camera.layers.enable(5)
+    else this.camera.layers.disable(5)
+    if (focus.y < -5.68) this.camera.layers.disable(0)
+    else this.camera.layers.enable(0)
     this.uniforms.traveler.value.set(focus.x, focus.y + 1.16, focus.z, this.showTraveler ? 1 : 0)
     r.info.reset()
     if (this.shadowDirty) {
@@ -380,7 +392,10 @@ export class Painter {
     const refresh =
       this.camera.position.distanceToSquared(this.reflectedAt) > 0.004 ||
       Math.abs(this.reflectedRotation.dot(this.camera.quaternion)) < 0.99998
-    if (this.quality === 2 || this.frame % 2 === 0 || this.needsFrame || (this.quality === 1 && refresh))
+    if (
+      this.camera.position.y > 0 &&
+      (this.quality === 2 || this.frame % 2 === 0 || this.needsFrame || (this.quality === 1 && refresh))
+    )
       this.reflect()
     r.setRenderTarget(this.main)
     r.clear()

@@ -328,14 +328,27 @@ try {
   await page.locator('[data-quality="1"]').click()
   await key('Escape')
 
-  async function walk(id) {
+  async function walk(id, source = 'dest') {
     await key('m')
     assert.equal((await state()).mode, 'map')
     if (id === 'lirio') await shot(page, 'map')
     await page
-      .locator('[data-dest="' + id + '"] circle')
+      .locator('[data-' + source + '="' + id + '"]' + (source === 'dest' ? ' circle' : ''))
       .last()
       .click()
+    if (id === 'scope') {
+      await advance(2)
+      const far = await page.evaluate(() => player.metersLeft)
+      assert.ok(far > 200, 'show the full walking distance from the river to the summit')
+      await key('r')
+      await advance(29)
+      const jog = await page.evaluate(() => [player.jogging, player.metersLeft])
+      assert.ok(jog[0] && far - jog[1] > 2.5, 'jogging should shorten the remaining route')
+      assert.match(await page.locator('#remaining').textContent(), /m left/)
+      await shot(page, 'pace')
+      await page.locator('#pace').click()
+      assert.equal(await page.evaluate(() => player.jogging), false)
+    }
     const result = await page.evaluate(() => {
       const id = player.destination
       const welcomes = new Set()
@@ -497,6 +510,95 @@ try {
   assert.ok((await walk('passage')).districts.includes('Sunspire Passage'))
   await walk('start')
   console.log('Walked both passages, the waterfall bridge and both tea floors in both directions')
+  // From the west bank go under the river, emerge on the east bank,
+  // climb that side, follow the suspended deck, then walk home from the mill.
+  const stops = [
+    ['arcade', 'shoal'],
+    ['grotto', 'jellies'],
+    ['coral', 'coral'],
+    ['dome', 'turtle'],
+    ['ray', 'ray'],
+    ['scope', 'scope'],
+    ['skybridge', 'flock'],
+    ['mill', 'mill'],
+  ]
+  for (const [i, [id, note]] of stops.entries()) {
+    const leg = await walk(id, ['coral', 'ray'].includes(id) ? 'note' : 'dest')
+    assert.equal(leg.layer, i < 5 ? 2 : 3)
+    if (i === 0) assert.ok(leg.districts.includes('Tide Steps'))
+    if (id === 'scope') assert.ok(leg.districts.includes('East Ridge Trail'))
+    assert.equal(await page.evaluate(() => player.nearby?.spot?.note?.id), note)
+    await key('e')
+    await advance(35)
+    assert.equal((await state()).mode, 'message')
+    assert.equal(await page.evaluate(() => ui.notes.size), i + 1)
+    assert.equal(await page.evaluate(() => player.body.root.visible), false)
+    assert.ok(await page.locator('#voice').isHidden())
+    assert.ok((await page.locator('#what').innerText()).length > 20)
+    await shot(page, 'field-' + note)
+    if (note === 'jellies') {
+      await key('l')
+      assert.equal(await page.locator('#who').textContent(), '发光水母')
+      await key('l')
+      assert.equal(await page.locator('#who').textContent(), 'Glowing Jellyfish')
+    }
+    if (note === 'scope') {
+      const light = (await state()).light
+      await key('r')
+      await advance(4)
+      assert.match(await page.locator('#who').textContent(), /Wind Sail/)
+      await page.locator('#dial').click()
+      await advance(4)
+      assert.match(await page.locator('#who').textContent(), /Flying Swallow/)
+      assert.equal((await state()).light, light)
+      assert.ok(await page.locator('#eyepiece').isVisible())
+    }
+    await key('e')
+    await advance(12)
+    assert.equal(await page.evaluate(() => g.uniforms.scope.value), 0)
+    assert.ok(await page.locator('#eyepiece').isHidden())
+    assert.equal((await state()).mode, 'walk')
+    if (id === 'grotto' || id === 'dome') {
+      // Both crab benches are reached from the gallery floor, without
+      // placing the player at a seat or teleporting across the exhibits.
+      const label = await page.evaluate(() => {
+        const seat = paths.spots.find(
+          (spot) => spot.label === 'Sit to watch the crabs' && Math.abs(spot.s - player.s) < 4,
+        )
+        player.walkTo({ x: seat.x + 0.8 * Math.sign(seat.x), s: seat.s, layer: seat.layer })
+        for (let j = 0; player.route.length && j < 320; j++) step(0.036, false)
+        step(0.032)
+        return player.nearby?.label
+      })
+      assert.equal(label, 'Sit to watch the crabs')
+      await key('e')
+      await advance(84)
+      const seated = await page.evaluate((red) => {
+        const crab = g.scene.getObjectByName(red ? 'Vermilion crab' : 'Blue crab')
+        const pose = crab.getObjectByName('Waving claw')
+        return !!player.seat && Math.abs(crab.position.x) < 0.024 && Math.abs(pose.rotation.z) > 0.34
+      }, id === 'grotto')
+      assert.ok(seated, 'the crab comes to the glass and raises its claw')
+      await shot(page, 'crab-' + id)
+      await key('e')
+      await advance(8)
+      assert.equal(await page.evaluate(() => !!player.seat), false)
+    }
+    if (id === 'scope' || id === 'mill') {
+      const exhibit = id === 'mill' ? 'millstone' : 'orrery'
+      await walk(exhibit, 'room')
+      assert.equal(await page.evaluate(() => player.nearby?.spot?.note?.id), exhibit)
+      await key('e')
+      await advance(40)
+      assert.equal(await page.evaluate(() => ui.notes.size), i + 1)
+      assert.equal(await page.evaluate(() => player.observing?.id), exhibit)
+      await shot(page, 'inside-' + exhibit)
+      await key('Escape')
+    }
+  }
+  const descent = await walk('start')
+  assert.ok(descent.districts.includes('West Ridge Trail'))
+  console.log('Walked the glass gallery, both domes and both summits, collected all eight field notes')
   // Talk to a resident, try a terrace seat, and stand again by walking.
   await page.evaluate(() => {
     const local = player.locals.all.find((n) => !n.vendor && n.name === 'Luz')
@@ -634,6 +736,8 @@ try {
   await page.evaluate(() => freeze())
   await key('m')
   assert.equal(await page.locator('[data-dest="lirio"] text').textContent(), '百合咖啡馆')
+  assert.equal(await page.locator('#entries .recorded').count(), 8, 'field notes persisted')
+  assert.equal(await page.locator('#noteCount').textContent(), '8 / 8')
   await shot(page, 'chinese-map')
   await key('l')
   assert.equal(await page.locator('[data-dest="lirio"] text').textContent(), 'Café Lirio')
@@ -686,6 +790,33 @@ try {
     ),
   )
   await shot(mobile, 'compact')
+  const checkMapControls = async () => {
+    await mobile.locator('#mapSheet').waitFor()
+    const targets = await mobile.evaluate(() => {
+      const map = document.querySelector('#mapSheet')
+      const all = [...map.querySelectorAll('.dest,#entries button,#rooms button')]
+      const missed = all.filter((el) => {
+        const b = (el.querySelector('.pin') || el).getBoundingClientRect()
+        return !el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+      })
+      return {
+        length: all.length,
+        missing: missed.map((el) => el.dataset.dest || el.dataset.note || el.dataset.room),
+        overflow: Math.max(map.scrollWidth - map.clientWidth, map.scrollHeight - map.clientHeight),
+      }
+    })
+    assert.deepEqual(targets.missing, [], 'map targets must be tappable')
+    assert.equal(targets.length, 29)
+    assert.ok(targets.overflow <= 1, 'map overflow: ' + targets.overflow)
+  }
+  await mobile.locator('#tools [data-action="map"]').tap()
+  await checkMapControls()
+  await mobile.keyboard.press('l')
+  await checkLanguage(mobile, 'zh')
+  await checkMapControls()
+  await shot(mobile, 'compact-map')
+  await mobile.keyboard.press('l')
+  await mobile.locator('#mapSheet .close').tap()
   await mobile.setViewportSize({ width: 390, height: 844 })
   await shot(mobile, 'touch')
   const heroX = await mobile.evaluate(() => person.root.position.clone().project(g.camera).x)
@@ -711,6 +842,7 @@ try {
   })
   assert.ok((await mobile.evaluate(() => player.s)) > originalS + 0.64)
   await mobile.locator('[data-action="map"]').first().tap()
+  await checkMapControls()
   await shot(mobile, 'portrait-map')
   await mobile.locator('[data-dest="high"] circle').last().tap()
   await mobile.waitForFunction(() => player.route.length > 0)
@@ -720,6 +852,7 @@ try {
   await mobile.setViewportSize({ width: 844, height: 390 })
   await checkTouchSound(mobile)
   await mobile.locator('[data-action="map"]').first().tap()
+  await checkMapControls()
   await shot(mobile, 'landscape-map')
   await mobile.locator('#mapSheet .close').tap()
   await shot(mobile, 'landscape')
@@ -734,6 +867,9 @@ try {
   await checkFullscreen(mobile, true)
   assert.deepEqual(await mobile.evaluate(() => [player.destination, player.route.length]), route)
   assert.match(await mobile.locator('#walking').textContent(), /正在前往百合咖啡馆/)
+  await mobile.locator('#pace').tap()
+  assert.equal(await mobile.evaluate(() => player.jogging), true)
+  assert.match(await mobile.locator('#remaining').textContent(), /米/)
   await mobile.evaluate(() => {
     for (let i = 0; player.route.length && i < 3600; i++) step(0.032, false)
     for (let i = 0; i < 36; i++) step(0.03, false)

@@ -148,7 +148,7 @@ try {
       pad.buttons[b].pressed = false
       step(0.025, false)
     }
-    const all = [...document.querySelectorAll('#mapSheet .dest')]
+    const all = [...document.querySelectorAll('#mapSheet .dest,#entries button,#rooms button')]
     const seen = new Set([document.activeElement]),
       queue = [document.activeElement]
     while (queue.length) {
@@ -160,7 +160,10 @@ try {
         if (!seen.has(to)) seen.add(to) && queue.push(to)
       }
     }
-    return { missing: all.filter((n) => !seen.has(n)).map((n) => n.dataset.dest), total: all.length }
+    return {
+      missing: all.filter((n) => !seen.has(n)).map((n) => n.dataset.dest || n.dataset.note || n.dataset.room),
+      total: all.length,
+    }
   })
   assert.deepEqual(reached.missing, [], 'unreachable map pins')
   await page.evaluate(() => document.querySelector('.dest[data-dest="lirio"]').focus())
@@ -199,6 +202,31 @@ try {
   assert.ok(await page.locator('#hud').isHidden())
   await press(1)
   assert.ok(await page.locator('#hud').isVisible())
+
+  // Open a note from the map, arrive on foot and turn the telescope dial.
+  await press(3)
+  await page.locator('#entries [data-note="scope"]').focus()
+  await press(0)
+  await press(10)
+  assert.equal(await page.evaluate(() => player.jogging), true)
+  await page.evaluate(() => {
+    for (let i = 0; player.route.length && i < 4500; i++) step(0.038, false)
+    step(0.03)
+  })
+  assert.equal(await page.evaluate(() => player.nearby?.spot?.note?.id), 'scope')
+  assert.equal(await page.evaluate(() => player.jogging), false)
+  await press(0)
+  assert.equal((await get()).mode, 'message')
+  const lens = () => page.evaluate(() => g.uniforms.scope.value)
+  assert.equal(await lens(), 1)
+  for (const star of [2, 3, 1]) {
+    await press(2)
+    assert.equal(await lens(), star)
+  }
+  await shot('scope')
+  await press(1)
+  assert.equal((await get()).mode, 'walk')
+  assert.equal(await lens(), 0)
 
   // Unplugging mid-walk must not leave the traveler walking.
   await page.evaluate(() => {

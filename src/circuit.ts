@@ -1,9 +1,11 @@
 // All dimensions are in world metres, with s increasing up the canyon.
 // The original high bridge and tea house anchor the ends of the walk.
-import { abs, clamp, lerp, max, min, PI, sin, sqrt } from './math.ts'
+import { abs, clamp, max, min, PI, sin, sqrt } from './math.ts'
+import { REEF, RIDGE, reef, reefGate, ridge, rect, tread, type Flight } from './trails.ts'
+export { tread, type Flight }
 
 export const HIGH = 59,
-  SUMMIT = 21.4
+  SUMMIT = ridge.startY
 export const cascade = { s: 89, y: 12.4, rise: 1.3, left: -12.5, right: 10.8, half: 1.96 }
 export const westGate = -19.5,
   westBend = -29,
@@ -19,14 +21,7 @@ export const stair = {
   end: 79.45,
   mid: (SUMMIT + tea.y) / 2,
 }
-export type Layer = 0 | 1
-export interface Flight {
-  a: number
-  b: number
-  from: number
-  to: number
-  steps: number
-}
+export type Layer = 0 | 1 | typeof REEF | typeof RIDGE
 // The coordinates along a flight may run in either direction. The ends
 // between consecutive runs are level, including the square turning halls.
 export const descent: Flight[] = [
@@ -44,29 +39,32 @@ export const teaFlights: Flight[] = [
   { a: stair.start, b: stair.turn, from: SUMMIT, to: stair.mid, steps: 15 },
   { a: stair.turn, b: stair.start, from: stair.mid, to: tea.y, steps: 15 },
 ]
-export function tread(f: Flight, u: number, stepped = false) {
-  const t = clamp((u - f.a) / (f.b - f.a))
-  return lerp(f.from, f.to, stepped ? Math.round(t * f.steps) / f.steps : t)
-}
-
 export function cascadeLevel(x: number) {
   const t = clamp((x - cascade.left) / (cascade.right - cascade.left))
   return cascade.y + cascade.rise * sin(t * PI)
 }
 
-// A single height field suffices except where the upper tea room overhangs
-// the original market. Only the two *level* thresholds can change floors.
-// Both coordinate charts extend beyond their seam by a player's radius.
+// Each pair of walkable layers extends past its shared, level threshold.
+// A bridge crossing a street in plan never counts as a change of floor.
 const backSeam = tea.x + 1.7,
   stairSeam = stair.door + 1.02
 export function layerAt(x: number, s: number, previous: Layer): Layer {
-  if (previous) return x < backSeam && s < stairSeam ? 1 : 0
+  const r = abs(x)
+  if (previous === RIDGE)
+    return s > ridge.gate - 0.5 && s <= ridge.seam && abs(r - ridge.entry) < ridge.half ? 0 : RIDGE
+  if (previous === REEF) {
+    const door = reefGate(x < 0 ? -1 : 1)
+    return r <= door.seam && abs(s - door.s) < reef.half && r > door.gate - 1 ? 0 : REEF
+  }
+  if (previous === 1) return x < backSeam && s < stairSeam ? 1 : 0
+  if (s > ridge.seam && s < ridge.seam + 1 && abs(r - ridge.entry) < ridge.half) return RIDGE
+  if (s < 5) {
+    const door = reefGate(x < 0 ? -1 : 1)
+    if (r > door.seam && r < door.seam + 1 && abs(s - door.s) < reef.half) return REEF
+  }
   if (x > tea.x + 0.43 && x < backSeam && abs(s - tea.s) < cascade.half) return 1
   if (s > stair.door + 0.29 && s < stairSeam && abs(x - stair.high) < stair.half) return 1
   return 0
-}
-function rect(x: number, s: number, x0: number, x1: number, s0: number, s1: number) {
-  return min(x - x0, x1 - x, s - s0, s1 - s)
 }
 export function loftMargin(x: number, s: number) {
   const u = min(0, x - tea.center) / tea.radius,

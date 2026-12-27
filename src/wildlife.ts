@@ -1,7 +1,9 @@
 import * as T from 'three'
 import type { Painter } from './render.ts'
 import { level, shore, banks } from './layout.ts'
-import { random, TAU } from './math.ts'
+import { random, TAU, v, sin, cos } from './math.ts'
+import { ridge, gardenMargin, inSummitRoom } from './trails.ts'
+import { Geo } from './geo.ts'
 
 // Each swallow has two articulated wing segments, a tapered body and a
 // forked tail. All of them share one draw call, including the reflected view.
@@ -18,6 +20,9 @@ function swallows(g: Painter) {
     [0, 28.3, 51, 9.8, 26, 3],
     [1.2, 15.6, -29, 8.7, 19, 3],
     [0, 31, 96, 8.2, 23, 4],
+    [0, 56.7, 32.2, 10.8, 5.8, 9],
+    [-26, 65.3, 44, 6, 14.4, 4],
+    [30, 66.6, 50, 5, 14, 5],
   ]
   for (const [x, y, s, w, d, count] of courses)
     for (let i = 0; i < count; i++) {
@@ -26,7 +31,7 @@ function swallows(g: Painter) {
         w * randomBird(0.68, 1.06),
         d * randomBird(0.62, 1),
         randomBird(0.27, 0.43) * (i % 3 === 0 ? -1 : 1),
-        randomBird(0.68, 1.08),
+        randomBird(0.68, 1.08) * (y > 55 ? 1.57 : 1),
       ]
       const tri = (a: P, b: P, c: P, k = 0.05) => {
         for (const p of [a, b, c]) {
@@ -169,4 +174,90 @@ function seeds(g: Painter) {
 export function wildlife(g: Painter) {
   swallows(g)
   seeds(g)
+  butterflies(g)
+}
+
+// Forewings and hindwings fold about the body. Offsetting their phases
+// gives each wing stroke a little twist as the butterflies alight.
+function butterflies(g: Painter) {
+  const r = random(419)
+  for (const side of banks) {
+    const mesh = new Geo(),
+      mid = side < 0 ? 0x318ed6 : 0xfc8a35,
+      tip = side < 0 ? 0x7ff4fb : 0xffe599
+    const ink = 0x1a202b,
+      starts: number[] = []
+    for (let j = 0; j < 46; j++) {
+      const x = side * r(31, 49.4),
+        s = r(29, 55)
+      if (gardenMargin(Math.abs(x), s) < 1.75 || inSummitRoom(x, s, 2.54) || Math.abs(s - ridge.span) < 1.81)
+        continue
+      const seed = r(0, TAU),
+        anchor = v(x, ridge.y + r(0.67, 1.19), -s)
+      const k = r(0.107, 0.18),
+        first = mesh.count
+      for (const d of banks) {
+        const p = (u: number, h: number, w: number) => v(d * u * k, h * k, w * k)
+        mesh.tri(p(0, 0.06, 0.41), p(0.094, 0, -0.15), p(0.024, 0, -0.61), ink)
+        mesh.tri(p(0.046, 0.036, 0.21), p(0.22, 0.14, 0.56), p(0.03, 0.034, 0.21), ink)
+        for (const front of [true, false]) {
+          const at = (a: number, q: number) => {
+            const along = (front ? 0.55 : -0.38) + 0.44 * sin(a)
+            return p(
+              0.042 + q * (0.58 + (front ? 0.42 : 0.27) * cos(a) + 0.068 * sin(3 * a)),
+              0,
+              q * along - 0.14,
+            )
+          }
+          const n = 13
+          for (let i = 0; i < n; i++) {
+            const a = (TAU * i) / n,
+              z = (TAU * (i + 1)) / n
+            const root = at(a, 0),
+              lo = at(a, 0.79),
+              hi = at(z, 0.79)
+            mesh.tri(root, lo, hi, ink, i % 4 ? mid : tip, mid)
+            mesh.quad(lo, at(a, 1), at(z, 1), hi, ink)
+          }
+        }
+      }
+      for (let j = first; j < mesh.count; j++) starts.push(anchor.x, anchor.y, anchor.z, seed)
+    }
+    const geo = mesh.bake()
+    geo.setAttribute('anchor', new T.Float32BufferAttribute(starts, 4))
+    geo.boundingSphere = new T.Sphere(v(40 * side, ridge.y + 1.14, -42), 19.8)
+    const mat = g.shader(
+      `
+      attribute vec4 anchor;
+      varying vec3 world;
+      varying vec3 tint;
+      uniform float time;
+      void main(){
+        float t=anchor.w+time*(.85+.26*cos(anchor.w));
+        float rest=smoothstep(-.2,.88,sin(.65*t+anchor.w));
+        float wing=.63+(.95-.63*rest)*cos(26.*t+position.z*3.);
+        vec3 along=normalize(vec3(cos(t),.13*cos(4.2*t),cos(2.*t)));
+        vec3 side=normalize(cross(vec3(0.,1.,0.),along));
+        vec3 up=cross(along,side);
+        vec3 pos=position.x*side*cos(wing)+position.z*along;
+        pos+=(position.y+abs(position.x)*sin(wing))*up;
+        world=anchor.xyz+pos+vec3(1.53*sin(t),.77-.86*rest+.153*sin(3.35*t),.82*sin(2.*t));
+        tint=color*color;
+        gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+      }`,
+      `
+      varying vec3 world;
+      varying vec3 tint;
+      void main(){
+        vec3 c=tint*(.86*skylight+.51*sunlight+vec3(.19,.19,.26));
+        gl_FragColor=vec4(air(c,world,normalize(cameraPosition-world)),1.);
+      }`,
+      {},
+      { side: T.DoubleSide, vertexColors: true },
+    )
+    const flock = new T.Mesh(geo, mat)
+    flock.layers.set(6)
+    flock.name = 'Butterflies'
+    g.scene.add(flock)
+  }
 }

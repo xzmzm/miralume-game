@@ -432,7 +432,7 @@ export function markets(g: Painter, paths: Paths) {
       const x = side * (shore(side, s) + 1.77)
       table(b, r, paths, v(x, level(side, s), -s), true, 0, side === 1 ? 0xa2532d : deep, true)
     }
-    for (const s of side === 1 ? [-23.32, -5.7, 13.37, 71.24] : [-24.66, 2.31, 22.37, 63.51, 69.71]) {
+    for (const s of side === 1 ? [-23.32, 13.37, 71.24] : [-24.66, 22.37, 63.51, 68.84]) {
       const p = v(side * (back(side, s) - 1.49), level(side, s), -s)
       bench(b, paths, p, -side * PI * 0.5)
       for (const j of [-1, 1]) {

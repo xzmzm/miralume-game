@@ -1,3 +1,4 @@
+import { ridge } from './trails.ts'
 import { Batch, type Surface } from './geo.ts'
 import { v, PI, TAU, sin, cos, min, max, lerp, random, abs, tint, type RNG, type V } from './math.ts'
 import {
@@ -281,7 +282,13 @@ function bank(g: Painter, paths: Paths, side: Side) {
     const y = level(side, s),
       lo = shore(side, s),
       hi = back(side, s)
-    railLine(b, v(side * lo, y, -s), v(side * hi, y, -s))
+    if (s === NORTH) {
+      for (const [a, z] of [
+        [lo, ridge.entry - ridge.half],
+        [ridge.entry + ridge.half, hi],
+      ])
+        railLine(b, v(side * a, y, -s), v(side * z, y, -s))
+    } else railLine(b, v(side * lo, y, -s), v(side * hi, y, -s))
     b.box(v(side * (lo + hi) * 0.5, y - 0.42, -s), hi - lo, 0.84, 0.46, ivory, 'stone')
   }
   for (const s of [-24.5, -12, 3.43, 19.8, 25.7, 33.25, 41.4, 49.2, 56, 62, 70.2]) {

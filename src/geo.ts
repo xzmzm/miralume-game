@@ -328,6 +328,21 @@ export class Batch {
             keep = false
             break
           }
+        // Hanging vines can span an entire gallery, with their upper
+        // vertices above the ceiling and the lower pair below its floor.
+        if (keep && m === 'leaf') {
+          const lo = idx[i] * 3,
+            hi = idx[i + 2] * 3
+          const slices = Math.ceil(Math.abs(pos[hi + 1] - pos[lo + 1]) / 2.25)
+          for (let k = 1; k < slices && keep; k++) {
+            const t = k / slices
+            keep = !test(
+              lerp(pos[lo], pos[hi], t),
+              lerp(pos[lo + 1], pos[hi + 1], t),
+              lerp(pos[lo + 2], pos[hi + 2], t),
+            )
+          }
+        }
         if (keep) for (let j = 0; j < stride; j++) idx[write++] = idx[i + j]
       }
       idx.length = write

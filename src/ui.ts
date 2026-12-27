@@ -6,6 +6,8 @@ import { subtitle, type Speaker, type Line } from './dialogue.ts'
 import { Greetings } from './greetings.ts'
 import { shops } from './layout.ts'
 import { locations, mapArt, refreshChart } from './guide.ts'
+import { observations, exhibits } from './observations.ts'
+import { constellations, finder } from './encounters.ts'
 import { crest, icon } from './icons.ts'
 import { PI } from './math.ts'
 import {
@@ -59,6 +61,7 @@ function markup(touchInput: boolean) {
     <button id="soundHint" class="frost" data-action="startSound" hidden>${icon('audio', 17)}${t(touchInput ? 'Tap for sound' : 'Enable sound')}</button>
    </nav>
   </header>
+   <button id="newWalks" data-action="map" class="frost" hidden>${icon('fish', 17)} ${t('The depths and the peaks')}${icon('arrow', 15)}</button>
    <div id="hints">
     <div class="hint">${keys('W', 'A', 'S', 'D')}${pads('L')} ${t('Move')}</div>
     <div class="hint keyOnly">${icon('mouse', 20)} <span class="lookOff">${t('Click to look around')}</span><span class="lookOn">${t('Click to show cursor')}</span></div>
@@ -70,7 +73,11 @@ function markup(touchInput: boolean) {
    <div id="touch"><div id="pad" aria-label="${t('Movement joystick')}"><div id="thumb"></div></div><button id="run" class="circle" aria-label="${t('Run')}" aria-pressed="false">${icon('run', 30)}</button></div>
    <div id="actions">
     <div id="greeting" role="status" aria-live="polite" hidden><strong></strong><span></span></div>
-    <div id="walking" hidden>${icon('pin', 18)}<span></span><button data-action="cancel" class="cancel" aria-label="${t('Stop walking')}">${icon('cross', 16)}</button></div>
+    <div id="walking" hidden>
+     <button id="pace" data-action="pace" aria-keyshortcuts="R" aria-label="${t('Switch to a jog')}">${icon('run', 22)}</button>
+     <span></span><small id="remaining"></small>
+     <button data-action="cancel" class="cancel" aria-label="${t('Stop walking')}">${icon('cross', 16)}</button>
+    </div>
     <div id="rideInfo" hidden>${icon('boat', 19)} ${t('River cruise')} <div id="rideBar"><div></div></div></div>
     <button id="interact" class="keyAction" data-action="interact" hidden>${keys('E')}${pads('A')}<span></span></button>
    </div>
@@ -131,12 +138,23 @@ function markup(touchInput: boolean) {
     ${close}
     <h2 id="mapTitle">${t('Canyon map')}</h2>
     <p id="mapHint">${t('Choose a destination to walk there.')}</p>
-    ${mapArt()}
-    <div id="keepsakes"><span id="count"></span><div id="stampIcons"></div></div>
+    <div id="atlasBody">
+      ${mapArt()}
+      <section id="notebook" aria-labelledby="notebookTitle">
+        <h3 id="notebookTitle">${t('Field notes')}<span id="noteCount"></span></h3>
+        <div id="entries"></div>
+      </section>
+    </div>
+    <div id="mapFooter">
+      <div id="keepsakes"><span id="count"></span><div id="stampIcons"></div></div>
+      <div id="rooms">${exhibits.map((n) => `<button data-room="${n.id}" title="${t('Walk here')} · ${t(n.name)}">${icon(n.icon, 17)}${t(n.name)}</button>`).join('')}</div>
+    </div>
    </section>
+   <div id="eyepiece" aria-hidden="true" hidden></div>
    <section id="dialogue" role="dialog" aria-modal="true" aria-labelledby="who" aria-describedby="what" class="sheet" hidden>
      <div id="tag" class="overline"></div><h2 id="who"></h2><p id="what"></p>
      <div id="dialogueActions">
+       <button id="dial" data-action="dial" hidden>${icon('reset', 16)}${t('Turn the dial')} ${keys('R')}${pads('X')}</button>
        <button id="voice" data-action="voice" hidden></button>
        <button id="dialogueLanguage" ${languageControl} title="${switchTip}">${icon('language', 17)} ${current}</button>
        <button id="continue" data-action="close">${t('Continue')} ${keys('E')}${pads('A')}</button>
@@ -145,6 +163,12 @@ function markup(touchInput: boolean) {
  </div>`
 }
 export class Interface {
+  notes = new Set(
+    read('notes', '')
+      .split(',')
+      .filter((id) => observations.some((n) => n.id === id)),
+  )
+  dial = 0
   mode: Mode = 'walk'
   hidden = false
   seen = new Set(
@@ -187,7 +211,7 @@ export class Interface {
     ui.addEventListener('click', (e) => {
       const node = e.target as Element
       const target = node.closest<HTMLElement>(
-        '[data-action],[data-light],[data-quality],[data-dest],[data-language]',
+        '[data-action],[data-light],[data-quality],[data-dest],[data-language],[data-note],[data-room]',
       )
       if (node === el('panel')) this.change('walk')
       if (!target) return
@@ -205,6 +229,8 @@ export class Interface {
         this.syncMenu()
       }
       if (a.dest) this.go(a.dest)
+      if (a.note) this.go(a.note)
+      if (a.room) this.go(a.room)
     })
     addEventListener('languagechange', () => {
       if (preference === 'system') this.switchLanguage('system')
@@ -313,6 +339,9 @@ export class Interface {
       this.line.language = language
       this.presentLine()
       el('continue').focus({ preventScroll: true })
+    } else if (this.player.observing) {
+      this.presentNote()
+      el('continue').focus({ preventScroll: true })
     } else if (this.mode === 'pause') {
       document.querySelector<HTMLElement>('[data-language="' + next + '"]')?.focus({ preventScroll: true })
     } else this.canvas.focus({ preventScroll: true })
@@ -334,6 +363,13 @@ export class Interface {
         break
       case 'photo':
         this.change(this.mode === 'photo' ? 'walk' : 'photo')
+        break
+      case 'dial':
+        if (this.player.observing?.id === 'scope') {
+          this.dial = (this.dial + 1) % constellations.length
+          this.presentNote()
+          this.sound.chime()
+        }
         break
       case 'interact':
         this.interact()
@@ -363,6 +399,9 @@ export class Interface {
         this.player.g.setLight((this.player.g.clockMode + 1) % 3)
         this.syncMenu()
         this.notice(lightModes[this.player.g.clockMode])
+        break
+      case 'pace':
+        if (this.player.route.length) this.player.jogging = !this.player.jogging
         break
       case 'cancel':
         this.player.stop()
@@ -435,6 +474,7 @@ export class Interface {
         return
       }
       if (this.mode === 'message') {
+        if (e.code === 'KeyR') this.action('dial')
         if (['KeyE', 'Space', 'Enter'].includes(e.code)) this.change('walk')
         return
       }
@@ -452,6 +492,10 @@ export class Interface {
       }
       if (e.code === 'KeyF') {
         this.action('fullscreen')
+        return
+      }
+      if (e.code === 'KeyR' && this.mode === 'walk') {
+        this.action('pace')
         return
       }
       if (e.code === 'KeyE' && this.mode === 'walk') {
@@ -582,6 +626,10 @@ export class Interface {
       }
       p.talking?.body.speak(0)
       p.talking = undefined
+      p.observing = undefined
+      p.g.uniforms.scope.value = 0
+      el('eyepiece').hidden = el('dial').hidden = true
+      el('dialogue').classList.remove('field')
     }
     this.mode = mode
     if (mode !== 'walk') this.releaseLook()
@@ -605,7 +653,16 @@ export class Interface {
     else if (mode === 'message') el('continue').focus({ preventScroll: true })
   }
   refreshMap() {
-    refreshChart(this.player, this.seen)
+    refreshChart(this.player, this.seen, this.notes)
+    el('noteCount').textContent = this.notes.size + ' / ' + observations.length
+    el('entries').innerHTML = observations
+      .map((n) => {
+        const found = this.notes.has(n.id)
+        return `<button data-note="${n.id}" class="${found ? 'recorded' : ''}" title="${t('Walk here')} · ${t(n.name)}" aria-label="${t('Walk here')} · ${t(n.name)}${found ? ' · ' + t('Recorded') : ''}">
+        <span>${icon(n.icon, 20)}</span>${t(n.name)}${icon(found ? 'tick' : 'arrow', 15)}
+      </button>`
+      })
+      .join('')
     el('mapHint').textContent = t(
       this.fleet.riding
         ? 'You’re on the river. Return to the landing to walk.'
@@ -685,10 +742,11 @@ export class Interface {
   }
   go(id: string) {
     if (this.fleet.riding) return
-    const place = locations.find((p) => p.id === id)
+    const place =
+      locations.find((p) => p.id === id) ?? [...observations, ...exhibits].find((n) => n.id === id)
     if (!place) return
     this.change('walk')
-    if (this.player.walkTo(place, place.title, place.yaw)) {
+    if (this.player.walkTo(place, 'title' in place ? place.title : place.name, place.yaw)) {
       this.interacted = true
       this.sound.chime()
     } else this.notice('Move a little closer to the open path and try again.')
@@ -755,6 +813,30 @@ export class Interface {
     )
       this.endGreeting()
   }
+  presentNote() {
+    const n = this.player.observing
+    if (!n) return
+    el('voice').hidden = true
+    el('dialogue').classList.add('field')
+    const complete = this.notes.size === observations.length
+    el('tag').textContent = complete
+      ? t('All eight field notes')
+      : t('Field notes') + '  ·  ' + this.notes.size + ' / ' + observations.length
+    el('who').innerHTML = icon(n.icon, 25) + '<span>' + t(n.name) + '</span>'
+    el('what').textContent = t(n.text)
+    if (n.id === 'millstone' || n.id === 'orrery')
+      el('tag').textContent = t(n.id === 'millstone' ? 'Windmill Meadow' : 'Brass Star Deck')
+    if (n.id !== 'scope') return
+    this.player.g.uniforms.scope.value = this.dial + 1
+    el('eyepiece').hidden = el('dial').hidden = false
+    el('eyepiece').innerHTML = finder(this.dial)
+    const star = constellations[this.dial]
+    el('who').querySelector('span')!.textContent = language === 'zh' ? star.zh : star.name
+    const page = document.createElement('small')
+    page.textContent = this.dial + 1 + ' / ' + constellations.length
+    el('who').append(page)
+    el('what').textContent = language === 'zh' ? star.chinese : star.text
+  }
   presentLine() {
     if (!this.line) return
     const sh = shops.find((shop) => shop.id === this.line!.speaker)
@@ -816,7 +898,14 @@ export class Interface {
         sh = spot.shop
       if (spot.kind === 'seat') p.sit(spot)
       else if (spot.kind === 'boat') this.fleet.board(p)
-      else if (sh) {
+      else if (spot.note) {
+        this.change('message')
+        p.observing = spot.note
+        if (spot.note.id !== 'orrery') this.notes.add(spot.note.id === 'millstone' ? 'mill' : spot.note.id)
+        save('notes', [...this.notes].join(','))
+        this.sound.chime()
+        this.presentNote()
+      } else if (sh) {
         this.change('message')
         const newFind = !this.seen.has(sh.id)
         this.seen.add(sh.id)
@@ -877,7 +966,11 @@ export class Interface {
         ? ''
         : p.nearby?.local && language === 'zh'
           ? '与' + t(p.nearby.local.name) + '交谈'
-          : t(p.nearby?.label || '')
+          : p.nearby?.spot?.note?.id === 'millstone' && this.notes.has('mill')
+            ? t('Watch the millstone')
+            : p.nearby?.spot?.note?.id === 'mill' && this.notes.has('mill')
+              ? t('Watch the sails')
+              : t(p.nearby?.label || '')
     if (text !== this.lastAction) {
       el('interact').hidden = !text
       el('interact').querySelector('span:not(.keys)')!.textContent = text
@@ -889,11 +982,24 @@ export class Interface {
       'dim',
       !!text || !!p.locals.greeting || p.route.length > 0 || this.hintAge > 3.9,
     )
+    el('newWalks').hidden =
+      this.notes.size > 0 || this.interacted || this.looking || p.route.length > 0 || !!text
     el('walking').hidden = p.route.length === 0 || !p.destination
     if (p.destination) {
       const target = el('walking').querySelector('span')!
       const msg = language === 'zh' ? '正在前往' + t(p.destination) : 'Walking to ' + p.destination
       if (target.textContent !== msg) target.textContent = msg
+      const remaining = el('remaining'),
+        meters = Math.ceil(p.metersLeft)
+      const left = language === 'zh' ? '剩 ' + meters + ' 米' : meters + ' m left'
+      if (remaining.textContent !== left) remaining.textContent = left
+      const pace = el('pace'),
+        label = t(p.jogging ? 'Back to a walk' : 'Switch to a jog')
+      if (pace.getAttribute('aria-label') !== label || !pace.title) {
+        pace.setAttribute('aria-label', label)
+        pace.setAttribute('aria-pressed', String(p.jogging))
+        pace.title = label + ' · R'
+      }
     }
     el('rideInfo').hidden = !f.riding
     el('run').setAttribute('aria-label', t(f.riding ? 'Speed up the boat' : 'Run'))

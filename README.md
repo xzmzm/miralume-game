@@ -10,7 +10,7 @@ A third-person walking game set in a cliffside town above a turquoise river. The
 
 After running `npm ci` and `npm run build`, open **`dist/Miralume.html`** in a browser with WebGL 2 and hardware acceleration. You can copy this single file to another folder or computer. It includes the engine, textures, models, map and sound. The top-level `index.html` also opens that copy when the project is kept together.
 
-Sound is on by default. If your browser blocks autoplay, click **Enable sound**, tap the canyon or press a movement key. The game remembers your mute setting, voice volume, five local finds, language and graphics when the browser allows it. Moving the HTML file, switching browsers or browsing privately can give you a fresh collection.
+Sound is on by default. If your browser blocks autoplay, click **Enable sound**, tap the canyon or press a movement key. The game remembers your mute setting, voice volume, five local finds, eight field notes, language and graphics when the browser allows it. Moving the HTML file, switching browsers or browsing privately can give you a fresh collection.
 
 On iPad, if **Tap for sound** appears, tap it once. Dragging the joystick alone may leave sound locked. If the speaker stays crossed out, tap it to unmute. The game tries to resume automatically after an app switch. If needed, check Silent Mode and media volume in Control Center. If you hear the river but no voices, check **Voice volume** in the game menu.
 
@@ -38,6 +38,20 @@ Approach a local or a shop counter and press **E**. Each of the six residents an
 
 从百合露台沿西岸登上兰花石阶，在日晖桥西端背对桥面，走进石阶和花架之间的「日晖隧道」。下到听瀑桥，过桥后沿对岸的云间隧道上行，直接进入云间茶室二楼。面向河谷时，右手边的折返楼梯通往一楼柜台。全程都能反向走。也可以按 **M**，依次选择「日晖隧道」「听瀑桥」「云间茶室二楼」「云间茶室」。
 
+### 水下与山顶
+
+| 镜波拱廊 · Riverglass Arcade | 彩带云桥 · Ribbon Skybridge |
+| --- | --- |
+| ![玻璃拱顶上方的鱼群](./previews/riverglass.jpg) | ![从吊桥眺望西岸风车](./previews/skybridge.jpg) |
+
+在百合露台向西转，书店和咖啡馆之间的蓝绿招牌下就是**镜波拱廊**。沿石阶往下走，到玻璃廊道的十字厅，向南是**水母幽湾**，向北是海龟常出没的**澄海穹顶**。继续向东穿过拱廊，可以从面包房旁回到街上。
+
+在水母幽湾西边或澄海穹顶东边的长椅坐一会儿，看看小蟹会怎么回应你。
+
+登山道从西岸栖云台和东岸云间茶室旁的露台出发。西岸的**风车花丘**可以启动风车，进石磨坊看齿轮带动磨盘。过**彩带云桥**后，在东岸的**铜镜星台**用黄铜望远镜寻找星群，或进穹顶星仪室加速行星仪。
+
+按 **M** 选择地图上的地点、自然手记条目或底部的房间按钮，角色会沿步道前往。导航条显示剩余路程。点小人、按 **R** 或按下手柄左摇杆，可以在散步和小跑之间切换，按住 **Shift** 还能加速。走近观察点按 **E**，可收集八篇手记。观星时按 **R**、手柄 **X** 或点击「转动铜轮」切换海龟、风帆和飞燕三幅星图。手记和商店特产分开记录，全部景点从一开始就能去。
+
 ## A walk around the canyon
 
 1. Follow the left bank past Café Lirio. Stop under a parasol or try the house coffee at the counter.
@@ -48,7 +62,15 @@ Approach a local or a shop counter and press **E**. Each of the six residents an
 
 For a longer walk to Nube, face away from Sunspire Bridge at its west end. Enter **Sunspire Passage** between the steps and the trellis. Follow the stairs down to **Cascade Bridge**, cross the river between the waterfalls and climb through the opposite passage into **Nube Upstairs**. Facing the river, turn right to find the switchback stairs down to the tea counter. You can follow the entire route in reverse.
 
-All three bridges, both promenades and all five signed businesses are open. The higher residential balconies and crossings beyond the walking loop are scenery. The boat follows a set course and returns to the landing.
+### Below the river and above the falls
+
+At Lirio Terrace, turn west and look for the turquoise arch between Paper & Tide and Café Lirio. Descend the Tide Steps to **Riverglass Arcade**. At the glass crossroads, turn south for **Jellyfish Grotto** or north to watch a turtle pass the **Seabed Dome**. Follow the main gallery east to come up beside Casa Sol.
+
+Sit for a while on the west bench in Jellyfish Grotto or the east bench in the Seabed Dome. Watch how the little crabs respond.
+
+From Cloudrest Point or the terrace beside Nube, take either ridge trail to the summit. Start the sails in **Windmill Meadow** and step inside the stone mill to see the gears turn. Cross **Ribbon Skybridge** to **Brass Star Deck**. Turn the telescope dial to find three imaginary star groups, then step through the arch into the orrery to spin the planets.
+
+Open the map and choose a pin, a field note or one of the two rooms. Follow the path and interact at each observation point to collect eight field notes. You can visit in any order. The map tracks shop souvenirs separately. Residential balconies remain scenery. The boat follows a set course and returns to the landing.
 
 ## Controls
 
@@ -59,10 +81,12 @@ All three bridges, both promenades and all five signed businesses are open. The 
 | Look around | Click the view and move the mouse. Click again or press **Esc** to show the cursor. You can also drag, or use **← →** and **Page Up / Page Down** |
 | Move forward or back | **↑ ↓** |
 | Zoom | Scroll |
-| Talk, sample a local specialty, sit, stand, board or leave the boat | **E** or click the prompt |
+| Observe wildlife, operate an exhibit, talk, sit, board or leave the boat | **E** or click the prompt |
+| Change the telescope view | **R** or **Turn the dial** while stargazing |
 | Switch between English and 简体中文 | **L** |
 | Open or close the canyon map | **M** |
 | Walk to a landmark | Choose a pin or its name on the map |
+| Toggle jogging for this walk | Click the running figure beside the distance or press **R**. Hold **Shift** to sprint |
 | Interrupt a guided walk | Start walking manually, press **Esc**, or click the cross |
 | Photo mode | **P** to enter or leave, **Space** or **Save photo** to save a PNG |
 | Enter or exit full screen | Click the four-corner icon beside the menu or press **F** |
@@ -81,7 +105,9 @@ Connect a controller, or use the built-in controls of a handheld such as Steam D
 | Look around | Right stick |
 | Run or speed up the boat | Hold **R2** (RT) or **R1** (RB), or click the left stick to keep running until you stop |
 | Zoom | D-pad **↑ ↓** |
-| Talk, sit, board or confirm | **A** |
+| Observe, talk, sit, board or confirm | **A** |
+| Turn the telescope dial while stargazing | **X** |
+| Toggle jogging during a guided walk | Click the left stick |
 | Go back, stand up or stop a guided walk | **B** |
 | Open or close the map | **Y** or **View** |
 | Enter photo mode, then change the lighting | **X** |
@@ -109,7 +135,7 @@ The project uses TypeScript, Three.js, custom GLSL and esbuild. For source chang
 
 For the other browser engines, install the corresponding Playwright browsers and set `BROWSER_ENGINE=webkit` or `BROWSER_ENGINE=firefox` when running the playtest. Set `MIRALUME_SCREENSHOTS` to an output directory to save the checkpoints. The tests use the `?inspect` query to advance an isolated simulation and check the offline build for errors and external requests.
 
-The map, movement, elevation, collision and route planner share coordinates in `src/layout.ts` and `src/circuit.ts`. Only the upper room at Nube and its doorways need a separate walkable layer. Positive x points east and positive s points upriver along negative z. The rendering passes live in `src/render.ts` and `src/shaders/`. The browser generates the foliage, shop illustrations and ambient audio at runtime.
+The map, movement, elevation, collision and route planner share coordinates in `src/layout.ts`, `src/circuit.ts` and `src/trails.ts`. Town streets, the upper tea room, the underwater walk and the summit paths each have a separate walking layer. Overlapping paths connect only at marked thresholds. Positive x points east and positive s points upriver along negative z. The rendering passes live in `src/render.ts` and `src/shaders/`. The browser generates the foliage, shop illustrations and ambient audio at runtime.
 
 ### Web builds and Cloudflare Pages
 

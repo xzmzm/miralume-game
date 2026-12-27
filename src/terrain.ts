@@ -1,4 +1,15 @@
 import { cascade, galleryMargin, galleryHeight, loftMargin, stair, tea } from './circuit.ts'
+import {
+  reef,
+  reefGate,
+  ridge,
+  ridgeHeight,
+  ridgeMargin,
+  reefHeight,
+  reefMargin,
+  climbs,
+  flightLevel,
+} from './trails.ts'
 import { Batch } from './geo.ts'
 import {
   v,
@@ -32,7 +43,9 @@ export function thalweg(s: number) {
 export function rim(side: Side, s: number) {
   const q = s + side * 34
   const k = 2.9 * noise(q * 0.063, 2.4) + 9.2 * noise(q * 0.038, 1.6) + 5.7 * noise(q * 0.12, side)
-  return 53 + side * 3.6 + 9.3 * sin(q * 0.048) + k + 6 * ease(48, 150, s) + 13 * ease(25, 90, -s)
+  const natural = 53 + side * 3.6 + 9.3 * sin(q * 0.048) + k + 6 * ease(48, 150, s) + 13 * ease(25, 90, -s)
+  const meadow = ease(17, 26, s) * ease(68, 57, s)
+  return lerp(natural, ridge.y - 1.46 + noise(s * 0.18, side) * 0.56, meadow)
 }
 export function rockX(side: Side, s: number, y: number) {
   const ly = level(side, s),
@@ -61,7 +74,24 @@ export function rockX(side: Side, s: number, y: number) {
     const alcove = ease(58, 61, s) * ease(84, 79.8, s) * ease(18, 21, y) * ease(34, 31, y)
     r = lerp(r, max(r, 28.42 + stria * 0.24), alcove)
   }
-  const natural = thalweg(s) + side * max(6, r)
+  // Set the karst behind the dry entry stair and the two open cliff
+  // flights. Keep the thin waterfall shelves in front of the lower walk.
+  const door = reefGate(side)
+  const arch =
+    ease(6.9, 5.35, abs(s - door.s)) * ease(door.y - 8, door.y - 6, y) * ease(door.y + 6.1, door.y + 4.65, y)
+  const passage =
+    ease(door.s, door.s + 2, s) * ease(33, 30.6, s) * ease(6.8, 5.3, y - flightLevel(door.descent, s))
+  r = lerp(r, max(r, reef.bend + 3.84), max(arch, passage))
+  let natural = thalweg(s) + side * max(6, r)
+  if (s > ridge.north - 1 && s < ridge.turn + 7 && y > 18) {
+    const up = y - flightLevel(climbs.lower, s)
+    const down = y - flightLevel(climbs.upper, s)
+    const first = ease(71, 74, s) * ease(-4, -1.2, up) * ease(9, 5.25, up)
+    const high = ease(-4.8, -1.6, down) * ease(10, 5.62, down)
+    const landing = ease(5.3, 2.76, abs(s - ridge.turn)) * ease(-4, -1.4, up) * ease(14, 10, up)
+    const off = max((ridge.entry + 3.56) * first, (ridge.returnX + 3.78) * max(high, landing))
+    natural = side * max(side * natural, off * ease(107, 103, s) + 0.38 * stria)
+  }
   // Keep each of the two bridge abutments bedded in the rock.
   const ledge = (side === -1 ? cascade.left : cascade.right) + side * (0.94 + 0.34 * stria)
   const boundary = ease(2.7, 5.45, abs(s - cascade.s)) + ease(2.35, 6.18, abs(y - cascade.y - 2.2))
@@ -156,11 +186,14 @@ function face(b: Batch, side: Side, s0: number, s1: number, far: boolean) {
       ],
     }
   })
-  b.geo('moss').grid(steps, 3, (u, t) => {
+  b.geo('moss').grid(steps, 14, (u, t) => {
     const s = lerp(s0, s1, u),
       height = rim(side, s),
       x = rockX(side, s, height)
-    return { p: v(x + side * t * 55, height + t * 3, -s), c: 0x8ea365, uv: [s / 8, t * 6] }
+    const r = side * x + t * 118
+    const hills = (23 + noise(s * 0.035, r * 0.062) * 15 + 9 * sin(s * 0.07 + side)) * ease(57, 100, r)
+    const crown = height + hills + t * 2
+    return { p: v(side * r, crown, -s), c: 0x8ea365, uv: [s / 8, r / 8] }
   })
 }
 function smoothClamp(value: number, side: number) {
@@ -237,7 +270,30 @@ function peaks(b: Batch, r: RNG, dir: number) {
 // cliff below, or the canopies of a distant outcrop, enter a public path.
 // Cut the walkable volume out of the actual karst, including the two
 // waterfall shelves and the planted retaining walls in front of it.
-export function excavate(b: Batch) {
+// Also trim branches, boulders and projecting galleries. Keep the roof
+// and floor of the original tea house independent of the paths above it.
+export function clearTrails(b: Batch) {
+  b.trim([...b.buffers.keys()], (x, y, z) => {
+    const s = -z,
+      r = abs(x)
+    if (y < 12 && r > 14 && s > -9 && s < 32) {
+      const door = reefGate(x < 0 ? -1 : 1)
+      if (abs(s - door.s) < reef.half + 0.62 && r > door.gate - 4.6 && y < door.y + 4.76 && y > door.y - 4.98)
+        return true
+      if (reefMargin(x, s) > -0.73) {
+        const h = y - reefHeight(x, s)
+        if (h > -1 && h < 4.7) return true
+      }
+    }
+    if (y < 19.9 || s < 25 || s > 104) return false
+    if (s < 58 && y > 56.7 && r > 24) return true
+    if (ridgeMargin(x, s) < -2.4) return false
+    const dy = y - ridgeHeight(x, s)
+    return dy > -1.38 && dy < 5.64
+  })
+}
+export function excavate(b: Batch, trimTrails = true) {
+  if (trimTrails) clearTrails(b)
   b.trim([...b.buffers.keys()], (x, y, z) => {
     const s = -z
     if (s < 56 || s > 92.1 || y < 11.5 || y > tea.y + 4.76) return false
@@ -250,9 +306,9 @@ export function excavate(b: Batch) {
       y > 20.46
     )
       return true
-    if (galleryMargin(x, s) < (s > 85 ? -1 : -0.51)) return false
+    if (galleryMargin(x, s) < (s > 85 ? -1 : -0.83)) return false
     const h = y - galleryHeight(x, s)
-    return h > -0.91 && h < 4.83
+    return h > -1.17 && h < 5.02
   })
 }
 function clearPath(b: Batch, side: Side) {
@@ -325,8 +381,12 @@ export function buildLand(g: Painter) {
       const b = new Batch(),
         far = end <= SOUTH || a >= NORTH
       face(b, side, a, end, far)
+      if (end >= 52 && a < 111) excavate(b, false)
+      // Keep the continuous skin intact when pruning adjacent vegetation.
+      b.finish(g.materials, g.scene, far ? 0 : 1, 'Karst')
       if (a > -110 && end < 150) hillside(b, r, side, a, end, far)
       if (end >= 52 && a < 111) excavate(b)
+      else if (end >= -9 && a < 52) clearTrails(b)
       clearPath(b, side)
       b.finish(g.materials, g.scene, far ? 0 : 1, 'Karst')
     }
@@ -351,6 +411,7 @@ export function buildLand(g: Painter) {
       hanging(b, r, v(x + side * 0.54, h - 0.36, -s + dir * w * 0.91), w * 1.2, r(2, 9), (-side * PI) / 2)
     }
     if (s > NORTH) excavate(b)
+    else clearTrails(b)
     b.finish(g.materials, g.scene, 1, 'Water source')
   }
 }
