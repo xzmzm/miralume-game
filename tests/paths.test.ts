@@ -27,7 +27,7 @@ import { underwaterWalk } from '../src/aquarium.ts'
 import { tideSteps } from '../src/trailwork.ts'
 import { seabed } from '../src/seafloor.ts'
 import { addObservations, observations, exhibits } from '../src/observations.ts'
-import { reef, reefGate, ridge, REEF, RIDGE } from '../src/trails.ts'
+import { reef, reefGate, ridge, REEF, RIDGE, flightLevel } from '../src/trails.ts'
 import { locations } from '../src/guide.ts'
 import { distance, type Point } from '../src/routes.ts'
 import { markets } from '../src/shops.ts'
@@ -559,13 +559,71 @@ test('walls, both railings, the stair divider and the two stacked tea floors are
   assert.ok(against(stair.low, 74, 0, 80).s < stair.end)
 })
 
+const outdoor = { scene: new T.Scene(), materials: {}, shader: painter.shader } as Painter
+buildLand(outdoor)
+galleries(outdoor)
+seabed(outdoor, outdoor.scene)
+function surfaces(name: string) {
+  const meshes = outdoor.scene.children.filter((m): m is T.Mesh => m instanceof T.Mesh && m.name === name)
+  assert.ok(meshes.length, name)
+  for (const mesh of meshes) mesh.material = new T.MeshBasicMaterial({ side: T.DoubleSide })
+  return meshes
+}
+
+test('both enclosed descents are hidden by the bank when seen from a passing boat', () => {
+  const cliffs = surfaces('Karst cliff')
+  const ray = new T.Raycaster()
+  for (const side of banks) {
+    const door = reefGate(side)
+    for (let s = door.s + reef.half; s < reef.hall - reef.half; s += 0.5) {
+      for (const height of [0.15, 1.08, 2.24, 3.5]) {
+        const y = flightLevel(door.descent, s) + height
+        if (y < 0 || y > door.y - 0.5) continue
+        // Aim at the near wall below the promenade from both directions of travel.
+        for (const offset of [-12, 0, 12]) {
+          const wall = new T.Vector3(side * (reef.bend - reef.half), y, -s)
+          const eye = new T.Vector3(0, 2.26, -s + offset)
+          ray.far = eye.distanceTo(wall) - 0.1
+          ray.set(eye, wall.sub(eye).normalize())
+          assert.ok(ray.intersectObjects(cliffs).length, 'exposed stair at ' + [side, s, y, offset])
+        }
+      }
+    }
+  }
+})
+
+test('the cliff houses beside the ridge stairs retain their decks, windows and roof rims', () => {
+  const stone = surfaces('Upper village stone')
+  const glass = surfaces('Upper village window')
+  const cliff = surfaces('Karst cliff')
+  const ray = new T.Raycaster()
+  // Probe horizontal strips across the two stacked west balconies and both east landings.
+  for (const [x, s, floor, roof] of [
+    [-ridge.entry, 85.67, 27.39, 31.2],
+    [-ridge.entry, 89.33, 31.88, 35.2],
+    [ridge.entry, 94.32, 25.62, 29.0],
+    [ridge.returnX, 93.42, 41.95, 45.4],
+  ]) {
+    for (const [y, surface] of [
+      [floor - 0.2, stone],
+      [floor + 1.7, glass],
+      [roof, stone],
+    ] as const) {
+      for (let k = -1.6; k <= 1.6; k += 0.2) {
+        ray.set(new T.Vector3(x, y, -s + k), new T.Vector3(Math.sign(x), 0, 0))
+        const house = ray.intersectObjects(surface)[0]
+        const rock = ray.intersectObjects(cliff)[0]
+        const at = [x, y, s - k].join(', ')
+        assert.ok(house && house.distance > ridge.half && house.distance < 6, 'broken facade at ' + at)
+        assert.ok(!rock || house.distance < rock.distance, 'buried facade at ' + at)
+      }
+    }
+  }
+})
+
 test('the rendered path has a floor and headroom through the carved rock, under the buildings and up the tea stairs', () => {
   // Sample both edges as well as the centre. Test triangles rather than
   // vertices: a long boulder face can span the path with all corners outside.
-  const outdoor = { scene: new T.Scene(), materials: {}, shader: painter.shader } as Painter
-  buildLand(outdoor)
-  galleries(outdoor)
-  seabed(outdoor, outdoor.scene)
   const samples: { x: number; s: number; y: number; body: T.Box3; floor: boolean }[] = []
   const cells = new Map<number, number[]>()
   function run(x: number, s: number, toX: number, toS: number, half: number, layer: Layer = 0) {

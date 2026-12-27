@@ -1,11 +1,21 @@
 import { Batch, type Surface } from './geo.ts'
 import { type RNG, PI, v, cos, sin, tint, lerp, random } from './math.ts'
 import { back, level, banks, shops, entrance, type Side } from './layout.ts'
-import { tea } from './circuit.ts'
+import { cascade, galleryHeight, tea } from './circuit.ts'
+import { climbs, flightLevel, ridge } from './trails.ts'
 import { excavate, clearTrails, rockX } from './terrain.ts'
 import { tree, hanging, rosette, shrub, clearRooms } from './botany.ts'
 import { rail, ivory, stucco, deep, bronze, iron } from './stonework.ts'
 import type { Painter } from './render.ts'
+
+// Buildings need an intact rim, roof and balustrade. Fit the whole
+// footprint behind the uphill rail and only prune overhanging plants.
+const plants: Surface[] = ['leaf', 'bark', 'moss']
+function villageTip(s: number, y: number, extent: number, tip: number) {
+  if (s - extent > ridge.turn + ridge.half || y + 5 < flightLevel(climbs.lower, s - extent)) return tip
+  const lane = y > climbs.bend[0].to ? ridge.returnX : ridge.entry
+  return lane + ridge.half + 0.87
+}
 
 // Elliptical galleries are built from a revolved section, open at the rock.
 // The frontmost part of the terrace lies at radius "tip" from midriver.
@@ -62,7 +72,11 @@ function pavilion(
   for (const a of [-0.8, 0, 0.8]) {
     const start = pt(a, -0.79, -0.91)
     const aboveTea = side === 1 && Math.abs(-start.z - tea.s) < tea.half + 0.5 && y > tea.y
-    const floor = aboveTea ? tea.y + 4.55 : onPath ? level(side, -start.z) + 4.46 : y - 6.8
+    let floor = aboveTea ? tea.y + 4.55 : onPath ? level(side, -start.z) + 4.46 : y - 6.8
+    // Terminate the ribs above Cascade Bridge's approaches instead of
+    // cutting through the stone and the brass trim halfway down a rib.
+    if (Math.abs(-start.z - cascade.s) < cascade.half + 1.3)
+      floor = Math.max(floor, galleryHeight(start.x, -start.z) + 5.24)
     const drop = Math.min(5.46, start.y - floor)
     if (drop < 0.53) continue
     const end =
@@ -181,7 +195,7 @@ export function galleries(g: Painter) {
       const y = level(side, sh.s) + 5.47
       pavilion(b, r, side, sh.s, y, entrance(sh) - r(3.4, 4.5), sh.w * 0.59, 7.4, r.pick([0, 1]), true)
     }
-    clearTrails(b)
+    clearTrails(b, plants)
     clearRooms(b)
     b.finish(g.materials, g.scene, 1, 'Garden terrace')
     // Keep the original eastern skyline independent of the replaced tea pavilion.
@@ -217,12 +231,12 @@ export function galleries(g: Painter) {
     for (const [s, y, tip, extent] of layouts) {
       pavilion(b, r, side, s, y, tip, extent, r(6.9, 9.5), index % 3, y < 21)
       if (++index % 4 === 0) {
-        clearTrails(b)
+        clearTrails(b, plants)
         clearRooms(b)
         b.finish(g.materials, g.scene, 1, 'Cliff houses')
       }
     }
-    clearTrails(b)
+    clearTrails(b, plants)
     clearRooms(b)
     b.finish(g.materials, g.scene, 1, 'Cliff houses')
     for (const dir of [-1, 1]) {
@@ -233,9 +247,11 @@ export function galleries(g: Painter) {
         const cliff = rockX(side, s, y)
         const tip = cliff * side - r(2, 5)
         if (dir > 0 && s < 92 && side > 0) continue
-        pavilion(b, r, side, s, y, tip, r(3.8, 6.1), 6.5, j % 3, false)
+        const extent = r(3.8, 6.1)
+        const front = dir > 0 ? villageTip(s, y, extent, tip) : tip
+        pavilion(b, r, side, s, y, front, extent, 6.5, j % 3, false)
       }
-      if (dir > 0) excavate(b)
+      if (dir > 0) excavate(b, true, plants)
       b.finish(g.materials, g.scene, 0, 'Upper village')
     }
   }

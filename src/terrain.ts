@@ -10,7 +10,7 @@ import {
   climbs,
   flightLevel,
 } from './trails.ts'
-import { Batch } from './geo.ts'
+import { Batch, type Surface } from './geo.ts'
 import {
   v,
   sin,
@@ -18,6 +18,7 @@ import {
   noise,
   clamp,
   max,
+  min,
   mix,
   lerp,
   ease,
@@ -46,6 +47,14 @@ export function rim(side: Side, s: number) {
   const natural = 53 + side * 3.6 + 9.3 * sin(q * 0.048) + k + 6 * ease(48, 150, s) + 13 * ease(25, 90, -s)
   const meadow = ease(17, 26, s) * ease(68, 57, s)
   return lerp(natural, ridge.y - 1.46 + noise(s * 0.18, side) * 0.56, meadow)
+}
+// Leave a full-height alcove for each row of houses by the switchback.
+// A boulder can reach the windows even if its centre is below the ledge.
+function villageWall(side: Side, s: number, y: number, ry = 0, rz = 0) {
+  const span = ease(78, 83, s + rz) * ease(104, 99, s - rz)
+  const lower = ease(20, 25, y + ry) * ease(40, 36, y - ry)
+  const upper = side > 0 ? ease(37, 41, y + ry) * ease(50, 46, y - ry) : 0
+  return span * max((ridge.entry + 6.7) * lower, (ridge.returnX + 6.7) * upper)
 }
 export function rockX(side: Side, s: number, y: number) {
   const ly = level(side, s),
@@ -89,7 +98,11 @@ export function rockX(side: Side, s: number, y: number) {
     const first = ease(71, 74, s) * ease(-4, -1.2, up) * ease(9, 5.25, up)
     const high = ease(-4.8, -1.6, down) * ease(10, 5.62, down)
     const landing = ease(5.3, 2.76, abs(s - ridge.turn)) * ease(-4, -1.4, up) * ease(14, 10, up)
-    const off = max((ridge.entry + 3.56) * first, (ridge.returnX + 3.78) * max(high, landing))
+    const off = max(
+      (ridge.entry + 3.56) * first,
+      (ridge.returnX + 3.78) * max(high, landing),
+      villageWall(side, s, y),
+    )
     natural = side * max(side * natural, off * ease(107, 103, s) + 0.38 * stria)
   }
   // Keep each of the two bridge abutments bedded in the rock.
@@ -196,6 +209,32 @@ function face(b: Batch, side: Side, s0: number, s1: number, far: boolean) {
     return { p: v(side * r, crown, -s), c: 0x8ea365, uv: [s / 8, r / 8] }
   })
 }
+// The main rock face recedes behind the enclosed stairs. Keep a second
+// layer of stone between the river and the descent, under the viaduct.
+// Both ends sink into the unexcavated bank and the top meets the paving.
+const bankStart = (side: Side) => reefGate(side).s - 9
+const bankEnd = reef.hall + 7
+function riverRock(side: Side, s: number, y: number) {
+  const grain = noise(0.72 * s, 0.57 * y + side) + 0.32 * noise(s * 1.92, y * 1.21)
+  const ledge = shore(side, s) + 4.8 + 1.16 * grain + 0.85 * sin(0.91 * s + side)
+  const join = ease(0, 3.5, min(s - bankStart(side), bankEnd - s))
+  const x = side * lerp(back(side, s) + 5, min(back(side, s) - 0.5, ledge), join)
+  return { x, grain }
+}
+function riverBank(b: Batch, side: Side, s0: number, s1: number) {
+  const start = max(s0, bankStart(side)),
+    end = min(s1, bankEnd)
+  if (end <= start) return
+  b.geo('cliff').grid(Math.ceil((end - start) * 2), 16, (u, t) => {
+    const s = lerp(start, end, u)
+    // The smooth grade can sit above the low edge of a stair tread.
+    const y = lerp(-1.8, level(side, s) - 0.32, t)
+    const { x, grain } = riverRock(side, s, y)
+    const damp = clamp(0.42 - 0.74 * grain + 0.32 * sin(s * 0.67))
+    const c = tint(mix(0xa4ae9e, 0x668446, damp), 0.56 + 0.19 * ease(0, 1.73, y) + grain * 0.14)
+    return { p: v(x, y, -s), c, uv: [s / 7.6 + grain * 0.04, y / 8.2 + side * 0.17] }
+  })
+}
 function smoothClamp(value: number, side: number) {
   return clamp(value * side, -1, 1)
 }
@@ -211,7 +250,9 @@ function hillside(b: Batch, r: RNG, side: Side, s0: number, s1: number, far: boo
     const rx = r(0.87, 3.64),
       ry = rx * r(1.5, 4.4),
       rz = rx * r(0.83, 1.89)
-    const x = at + side * r(-0.75, rx * 0.89)
+    const wall = villageWall(side, s, y, ry, rz)
+    let x = at + side * r(-0.75, rx * 0.89)
+    if (wall) x = side * max(side * x, wall + rx * 0.84)
     if (!far && ((dy > 0 && dy - ry < 7.85) || (dy < 0 && dy + ry > -0.95))) continue
     const p = v(x, y, -s)
     boulder(b, r, p, rx, ry, rz, r() < 0.4, far ? 0 : 1)
@@ -242,8 +283,10 @@ function hillside(b: Batch, r: RNG, side: Side, s0: number, s1: number, far: boo
     if (r() < 0.73) tree(b, r, v(x + side, y - 0.42, -s), r(3, 10), 0, -side * 0.12)
   }
   for (let s = s0; s < s1; s += r(0.64, 2.11)) {
-    const size = r(0.46, 1.8),
-      x = rockX(side, s, 0.78) - side * r(0.1, 2)
+    const size = r(0.46, 1.8)
+    let bank = side * rockX(side, s, 0.78)
+    if (s > bankStart(side) && s < bankEnd) bank = min(bank, side * riverRock(side, s, 0.78).x)
+    const x = side * (bank - r(0.1, 2))
     const p = v(x, r(-0.52, 0.86), -s)
     boulder(b, r, p, size * r(0.8, 1.68), size * r(0.7, 1.52), size * r(0.8, 1.51), true, far ? 0 : 1)
     if (r() < 0.8) shrub(b, r, v(x, p.y + size * 0.66, -s), size * 1.6, 3, 4)
@@ -270,10 +313,10 @@ function peaks(b: Batch, r: RNG, dir: number) {
 // cliff below, or the canopies of a distant outcrop, enter a public path.
 // Cut the walkable volume out of the actual karst, including the two
 // waterfall shelves and the planted retaining walls in front of it.
-// Also trim branches, boulders and projecting galleries. Keep the roof
+// Also trim overhanging branches and boulders. Keep the roof
 // and floor of the original tea house independent of the paths above it.
-export function clearTrails(b: Batch) {
-  b.trim([...b.buffers.keys()], (x, y, z) => {
+export function clearTrails(b: Batch, surfaces: Surface[] = [...b.buffers.keys()]) {
+  b.trim(surfaces, (x, y, z) => {
     const s = -z,
       r = abs(x)
     if (y < 12 && r > 14 && s > -9 && s < 32) {
@@ -292,9 +335,9 @@ export function clearTrails(b: Batch) {
     return dy > -1.38 && dy < 5.64
   })
 }
-export function excavate(b: Batch, trimTrails = true) {
-  if (trimTrails) clearTrails(b)
-  b.trim([...b.buffers.keys()], (x, y, z) => {
+export function excavate(b: Batch, trimTrails = true, surfaces: Surface[] = [...b.buffers.keys()]) {
+  if (trimTrails) clearTrails(b, surfaces)
+  b.trim(surfaces, (x, y, z) => {
     const s = -z
     if (s < 56 || s > 92.1 || y < 11.5 || y > tea.y + 4.76) return false
     if (x > 14 && y > tea.y - 0.56 && loftMargin(x, s) > -0.46) return true
@@ -381,6 +424,7 @@ export function buildLand(g: Painter) {
       const b = new Batch(),
         far = end <= SOUTH || a >= NORTH
       face(b, side, a, end, far)
+      riverBank(b, side, a, end)
       if (end >= 52 && a < 111) excavate(b, false)
       // Keep the continuous skin intact when pruning adjacent vegetation.
       b.finish(g.materials, g.scene, far ? 0 : 1, 'Karst')
