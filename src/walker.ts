@@ -624,6 +624,46 @@ interface Limb {
   shoulder: Joint
   elbow: Joint
 }
+
+const thighLength = 0.415,
+  shinLength = 0.406
+const socket = v(),
+  angles = new T.Euler(),
+  leg = new T.Quaternion(),
+  boot = new T.Quaternion(),
+  from = new T.Vector2(),
+  to = new T.Vector2()
+
+// Solve in the traveler's frame. Pelvis sway and twist move the hip sockets
+// but should never sweep a planted boot sideways or turn its toes out.
+function placeLeg(
+  hips: Joint,
+  { thigh, knee, shoe }: Limb,
+  x: number,
+  y: number,
+  z: number,
+  pitch: number,
+  yaw: number,
+) {
+  socket.copy(thigh.position).applyQuaternion(hips.quaternion).add(hips.position)
+  const dx = x - socket.x,
+    dy = socket.y - y,
+    dz = z - socket.z
+  const down = Math.hypot(dx, dy)
+  // Ease into full extension so uneven ground cannot snap the knee straight.
+  const cosine = (down * down + dz * dz - thighLength ** 2 - shinLength ** 2) / (2 * thighLength * shinLength)
+  const excess = Math.max(0, cosine - 0.97)
+  const bend = Math.acos(clamp(cosine - (excess * excess) / (excess + 0.024), -0.76, 1))
+  const swing =
+    -Math.atan2(dz, down) - Math.atan2(shinLength * sin(bend), thighLength + shinLength * cos(bend))
+  leg.setFromEuler(angles.set(swing, 0, Math.atan2(dx, dy), 'ZXY'))
+  thigh.quaternion.copy(hips.quaternion).invert().multiply(leg)
+  knee.rotation.set(bend, 0, 0)
+  leg.multiply(knee.quaternion)
+  boot.setFromEuler(angles.set(pitch, yaw, 0, 'YXZ'))
+  shoe.quaternion.copy(leg).invert().multiply(boot)
+}
+
 function newJoint(parent: T.Object3D, x = 0, y = 0, z = 0) {
   const pivot = new T.Group()
   pivot.position.set(x, y, z)
@@ -720,12 +760,15 @@ export class Walker {
     }
     for (const side of [-1, 1]) {
       const thigh = newJoint(this.hips, side * 0.096, 0, 0),
-        knee = newJoint(thigh, 0, -0.415, 0),
-        shoe = newJoint(knee, 0, -0.406, 0)
+        knee = newJoint(thigh, 0, -thighLength, 0),
+        shoe = newJoint(knee, 0, -shinLength, 0)
       const shoulder = newJoint(this.torso, side * (female ? 0.201 : 0.223), 0.394, 0),
         elbow = newJoint(shoulder, 0, -0.257, 0)
       part(thigh, (b) => thighMesh(b, side, this.look))
-      part(knee, (b) => shinMesh(b, this.look))
+      // Let the boot cuffs pass close together without narrowing the sole.
+      const calf = newJoint(knee)
+      calf.scale.x = 0.9
+      part(calf, (b) => shinMesh(b, this.look))
       part(shoe, (b) => shoeMesh(b, this.look))
       part(shoulder, (b) => upperSleeve(b, this.look))
       part(elbow, (b) => armMesh(b, side, this.look))
@@ -736,6 +779,92 @@ export class Walker {
   speak(amount: number) {
     this.mouth.visible = amount > 0.04
     this.mouth.scale.set(0.77 + 0.23 * amount, Math.max(0.01, amount), 1)
+  }
+  private slope(paths: Paths, layer: Layer, x: number, s: number, radius = 0.4) {
+    const dx = sin(this.root.rotation.y) * radius,
+      ds = -cos(this.root.rotation.y) * radius
+    return (
+      (paths.height(x + dx, s + ds, false, layer) - paths.height(x - dx, s - ds, false, layer)) / (radius * 2)
+    )
+  }
+  // Center the sole on the tread. The difference between the staircase
+  // and its continuous ramp gives the distance to the center at this grade.
+  private landing(paths: Paths, layer: Layer, x: number, z: number, target: T.Vector2) {
+    const yaw = this.root.rotation.y
+    const dx = sin(yaw) * this.scale,
+      ds = -cos(yaw) * this.scale
+    // Query the landing itself. The torso can be over the next flight
+    // while this footprint is still on the last level step.
+    const slope = this.slope(
+      paths,
+      layer,
+      this.root.position.x - x * ds + z * dx,
+      -this.root.position.z + x * dx + z * ds,
+    )
+    const grade = clamp(slope / 0.55, -1, 1)
+    z += this.moving * grade * (grade > 0 ? 0.084 : 0.29)
+    const center = z + 0.071 + clamp(slope, -0.66, 0.66) * 0.078
+    const px = this.root.position.x - x * ds + center * dx
+    const ps = -this.root.position.z + x * dx + center * ds
+    const height = paths.height(px, ps, true, layer)
+    const delta = height - paths.height(px, ps, false, layer)
+    const localSlope = delta ? this.slope(paths, layer, px, ps, 0.045) : 0
+    const adjustment = Math.abs(localSlope) > 0.12 ? delta / (localSlope * this.scale) : 0
+    target.set(z + clamp(adjustment, -0.18, 0.18), (height - this.root.position.y) / this.scale)
+  }
+  private step(limb: Limb, q: number, paths: Paths, layer: Layer, grade: number) {
+    const { side } = limb
+    const m = this.moving,
+      run = this.running,
+      stride = this.stride / this.scale
+    const down = Math.max(0, -grade)
+    const stance = (lerp(0.857, 0.814, run) - 0.17 * Math.abs(grade)) / stride
+    const swing = clamp((q - stance) / (1 - stance))
+    const arc = sin(PI * swing),
+      lift = arc * arc
+    // Close, parallel footprints. Only the passing foot needs to clear
+    // the other boot, so the weight-bearing leg keeps a constant track.
+    const track = side * lerp(0.084, 0.052, ease(0.1, 1, m))
+    const x = track + side * 0.065 * lift * m
+    const toe = side * lerp(0.021, 0.012 - 0.006 * run, m)
+    const heel = lerp(-0.15, -0.075, run) + 0.22 * down,
+      push = lerp(0.77, 1.04, run) - 0.39 * down
+    const pitch =
+      m *
+      lerp(
+        heel * (1 - ease(0, 0.2, q / stance)) + push * ease(stance * 0.51, stance + 0.09, q),
+        heel,
+        ease(0.15, 0.9, swing),
+      )
+    // Roll over the heel, then the rounded sole from shoeMesh. During
+    // contact, cancel the root's forward motion by the exact distance walked.
+    const sp = sin(pitch),
+      cp = cos(pitch)
+    const clearance = Math.max(
+      0.107 * cp + (sp < 0 ? -0.076 : 0.03) * sp,
+      0.081 * cp + 0.068 * sp + Math.hypot(0.024 * cp, 0.151 * sp),
+    )
+    const roll = 0.095 * sp + (sp < 0 ? -0.076 : 0.175) * (1 - cp)
+    // Match the planted foot's velocity at both ends of a stride while
+    // keeping the ankle within reach, even at a sprint.
+    const rise = swing * (1 - swing)
+    const passing = swing - (rise * (1 - 2 * swing)) / (1 + 25 * rise)
+    const level = lerp(passing, ease(0, 1, swing), stance)
+    const flight = lerp(level, ease(0, 1, swing), Math.abs(grade) * (1 - run))
+    // Lift before advancing on the way up. Reverse that order going down.
+    const progress = clamp(flight - grade * arc * lerp(0.156, 0.095 / (0.18 + arc), run))
+    const lead = lerp(0.012 * side, lerp(0.366, 0.296, run), m)
+    // A swinging foot travels between two landings, clearing any risers
+    // between them without popping up and down on each intermediate step.
+    const planted = lead - q * stride * m
+    this.landing(paths, layer, track, planted, from)
+    if (swing > 0) this.landing(paths, layer, track, planted + stride * m, to)
+    else to.copy(from)
+    const z = lerp(from.x, to.x, progress) + roll
+    const change = clamp(lerp(from.y, to.y, flight), -0.32, 0.51)
+    const stepHeight = lerp(lift * (0.067 + 0.115 * run), 0.12 * lerp(lift, arc, run), Math.abs(grade))
+    const y = clearance + change + stepHeight * m
+    placeLeg(this.hips, limb, x, y, z, pitch, toe)
   }
   pose(t: number, dt: number, dist: number, paths: Paths, turn = 0, wave = 0, layer: Layer = 0) {
     const speed = dt > 0 ? dist / dt : 0
@@ -755,21 +884,21 @@ export class Walker {
     const voice = this.mouth.visible ? this.mouth.scale.y : 0
     this.emphasis = damp(this.emphasis, voice, voice > this.emphasis ? 8.4 : 3.8, dt)
     const accent = this.emphasis * (1 - m)
-    const groundY = this.root.position.y
-    const sway = sin(f + 0.43) * 0.033 * m
-    const yaw = this.root.rotation.y
-    const bob = 0.012 - 0.025 * cos(2 * f - 0.78) + 0.029 * R * sin(2 * f + 1.2)
-    this.hips.position.set(sway, 0.901 + breath * 0.43 + m * (bob - 0.056 - 0.047 * R), 0)
-    this.hips.rotation.set(0, cos(f) * 0.105 * m, sway * 1.4)
+    const { x, z } = this.root.position
+    const grade = sitting || !m ? 0 : clamp(this.slope(paths, layer, x, -z) / 0.55, -1, 1)
+    const sway = sin(f - 0.12) * (0.021 - 0.011 * R) * m
+    const bob = lerp(0.882 - 0.034 * cos(2 * f - 0.19), 0.85 - 0.03 * cos(2 * f - 1.4), R)
+    this.hips.position.set(sway, lerp(0.915 + breath * 0.36, bob - 0.062 * Math.abs(grade), m), 0)
+    this.hips.rotation.set(0, -cos(f) * 0.075 * m, sway * 1.3)
     this.torso.rotation.set(
-      0.036 + R * m * 0.19 + 0.019 * m * cos(2 * f),
-      -0.23 * cos(f) * m + 0.025 * idle,
+      0.036 + R * m * 0.19 + 0.083 * grade * m + 0.019 * m * cos(2 * f),
+      0.165 * cos(f) * m + 0.025 * idle,
       -sway * 2.2 - turn * 0.027,
     )
     this.torso.position.y = breath * 0.53
     this.head.rotation.set(
       -0.024 - m * 0.07 * R - 0.023 * idle + 0.036 * m * sin(f * 2),
-      sin(t * 0.87 + phaseOffset) * 0.135 * (1 - m) + cos(f) * m * 0.12 + 0.061 * turn,
+      sin(t * 0.87 + phaseOffset) * 0.135 * (1 - m) - cos(f) * m * 0.09 + 0.061 * turn,
       sin(t * 0.8) * 0.017 + sway,
     )
     if (accent > 0.01) {
@@ -797,33 +926,14 @@ export class Walker {
       const { side, thigh, knee, shoe, shoulder, elbow } = l
       const q = fract(this.cycle + (side === 1 ? 0 : 0.5)),
         angle = q * TAU
-      const stance = lerp(0.584, 0.371, R)
-      const swing = clamp((q - stance) / (1 - stance))
-      const stepZ = q < stance ? stance * 0.5 - q : stance * (ease(0, 1, swing) - 0.5)
-      const z = (m * stepZ * this.stride) / this.scale + 0.031 * side * (1 - m)
-      const lift = sin(swing * PI) * (0.155 + 0.176 * R) * m
-      const px = this.root.position.x + (side * 0.1 * cos(yaw) + sin(yaw) * z) * this.scale
-      const ps = -this.root.position.z + (side * 0.1 * sin(yaw) - cos(yaw) * z) * this.scale
-      const footY = paths.height(px, ps, true, layer)
-      const change = clamp((footY - groundY) / this.scale, -0.206, 0.257)
-      const dy = this.hips.position.y - 0.106 - lift - change
-      const length2 = clamp(dy * dy + z * z, 0.048, 0.6737)
-      const bend = Math.acos(clamp((length2 - 0.415 ** 2 - 0.406 ** 2) / (2 * 0.415 * 0.406), -1, 1))
-      const hip = -Math.atan2(z, dy) - Math.atan2(0.406 * sin(bend), 0.415 + 0.406 * cos(bend))
-      thigh.rotation.set(hip, 0, side * 0.028)
-      knee.rotation.x = bend
-      shoe.rotation.set(
-        -hip - bend + m * (0.29 * sin(PI * swing) * (0.7 + R) - 0.13 * cos(angle)),
-        side * 0.073,
-        0,
-      )
-      const arm = m * (0.37 + 0.35 * R) * cos(angle - 0.12)
+      if (!sitting) this.step(l, q, paths, layer, grade)
+      const arm = m * (0.31 + 0.39 * R) * cos(angle - 0.12)
       shoulder.rotation.set(0.121 + arm + R * 0.215, 0, side * (0.127 + m * 0.068 + 0.017 * idle))
       elbow.rotation.set(-0.22 - 0.097 * m - R * 0.79 - 0.068 * sin(angle) * m, 0, -side * 0.026)
       if (sitting) {
         thigh.rotation.set(-1.492, 0, side * 0.11)
-        knee.rotation.x = 1.46
-        shoe.rotation.x = 0.031
+        knee.rotation.set(1.46, 0, 0)
+        shoe.rotation.set(0.031, side * 0.073, 0)
         shoulder.rotation.set(-0.26, 0, side * 0.117)
         elbow.rotation.x = -0.81
       } else if (wave > 0 && side < 0) {
