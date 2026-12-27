@@ -269,9 +269,12 @@ export class Fleet {
   }
   update(dt: number, t: number, player: Explorer, paused = false) {
     const cruise = this.riding
-    const base = this.boats[3],
-      sp = player.running ? 2.3 : 1
-    if (cruise && !paused) this.rideTime += dt * sp
+    const base = this.boats[3]
+    if (cruise && !paused) {
+      // Shift is a momentary throttle on the water.
+      const boost = player.running || player.keys.has('ShiftLeft') || player.keys.has('ShiftRight')
+      this.rideTime += dt * (boost ? 2.3 : 1)
+    }
     for (let i = 0; i < 4; i++) {
       const boat = this.boats[i]
       if (i === 3) {

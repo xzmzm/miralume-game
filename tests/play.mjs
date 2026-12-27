@@ -229,6 +229,7 @@ try {
       x: player.x,
       steps: player.steps,
       cam: player.yaw,
+      running: player.running,
       cruise: fleet.riding,
       seat: !!player.seat,
       light: g.clockMode,
@@ -252,12 +253,24 @@ try {
   await advance(75)
   await page.keyboard.up('w')
   assert.ok((await state()).s > 3.3)
-  await page.keyboard.down('Shift')
+  // The second keydown is an OS repeat. Neither it nor keyup changes the latch.
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.down('ShiftLeft')
+  await page.keyboard.up('ShiftLeft')
+  assert.equal((await state()).running, true)
+  assert.equal(await page.locator('#run').getAttribute('aria-pressed'), 'true')
   await page.keyboard.down('w')
   await advance(60)
   await page.keyboard.up('w')
-  await page.keyboard.up('Shift')
-  assert.ok((await state()).s > 9.1)
+  assert.ok((await state()).s > 9.1, 'a tap before moving should run the whole way')
+  await advance(12)
+  await key('m')
+  await key('ShiftRight')
+  await key('m')
+  assert.equal((await state()).running, true, 'stopping and Shift in the map preserve the selected pace')
+  await key('ShiftRight')
+  assert.equal((await state()).running, false)
+  assert.equal(await page.locator('#run').getAttribute('aria-pressed'), 'false')
   const oldYaw = (await state()).cam
   await page.mouse.move(760, 430)
   await page.mouse.down()
@@ -346,6 +359,10 @@ try {
       assert.ok(jog[0] && far - jog[1] > 2.5, 'jogging should shorten the remaining route')
       assert.match(await page.locator('#remaining').textContent(), /m left/)
       await shot(page, 'pace')
+      await key('Shift')
+      assert.equal((await state()).running, true)
+      await key('Shift')
+      assert.deepEqual(await page.evaluate(() => [player.running, player.jogging]), [false, true])
       await page.locator('#pace').click()
       assert.equal(await page.evaluate(() => player.jogging), false)
     }
@@ -356,7 +373,7 @@ try {
       let maxStep = 0,
         blocked = false
       let frames = 0
-      player.keys.add('ShiftLeft')
+      player.runToggled = true
       while (player.route.length && frames < 3600) {
         frames++
         const y = player.y
@@ -366,7 +383,7 @@ try {
         districts.add(player.district)
         if (player.locals.greeting?.vendor) welcomes.add(player.locals.greeting.speaker)
       }
-      player.keys.clear()
+      player.clearKeys()
       for (let i = 0; i < 38; i++) step(0.031, false)
       step(0.031)
       return {
@@ -418,14 +435,30 @@ try {
       await shot(page, 'welcome')
       await key('l')
     }
+    if (id === 'boat') await key('Shift')
     await key('e')
     await advance(8)
     if (id === 'boat') {
       assert.ok((await state()).cruise)
-      await advance(942)
+      assert.equal((await state()).running, false, 'running on shore must not latch the throttle')
+      assert.equal(await page.locator('#run').getAttribute('aria-pressed'), 'false')
+      await key('Escape')
+      assert.equal(await page.locator('#shiftAction').textContent(), 'Hold to speed up')
+      await key('Escape')
+      const start = await page.evaluate(() => fleet.rideTime)
+      await page.keyboard.down('Shift')
+      await advance(20)
+      const fast = await page.evaluate(() => fleet.rideTime)
+      await page.keyboard.up('Shift')
+      await advance(20)
+      const slow = await page.evaluate(() => fleet.rideTime)
+      assert.ok(fast - start > 1 && Math.abs(slow - fast - 0.5) < 0.001, 'boat boost only while held')
+      // Keep the same position on the river after the faster section.
+      await advance(942 - 20 * 2.3 - 20)
       await shot(page, 'onboard')
       await key('e')
       assert.equal((await state()).cruise, false)
+      assert.equal((await state()).running, false)
       continue
     }
     assert.equal((await state()).mode, 'message')

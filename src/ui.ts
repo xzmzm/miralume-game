@@ -66,7 +66,8 @@ function markup(touchInput: boolean) {
     <div class="hint">${keys('W', 'A', 'S', 'D')}${pads('L')} ${t('Move')}</div>
     <div class="hint keyOnly">${icon('mouse', 20)} <span class="lookOff">${t('Click to look around')}</span><span class="lookOn">${t('Click to show cursor')}</span></div>
     <div class="hint padOnly">${pads('R')} ${t('Look around')}</div>
-    <div class="hint">${keys('Shift')}${pads('R2')} ${t('Run')}</div>
+    <div class="hint keyOnly">${keys('Shift')} ${t('Toggle run')}</div>
+    <div class="hint padOnly">${pads('R2')} ${t('Run')}</div>
     <div class="hint">${keys('E')}${pads('A')} ${t('Interact')}</div>
     <div class="hint">${keys('M')}${pads('Y')} ${t('Map')}</div>
    </div>
@@ -121,7 +122,7 @@ function markup(touchInput: boolean) {
       <span>${pads('R3')} ${t('Hide controls')}</span><span>${pads('☰')} ${t('Menu')}</span>
     </div>
     <div class="section keylist keyOnly" id="keylist">
-      <span>${keys('W', 'A', 'S', 'D')} ${t('Move')}</span><span>${keys('Shift')} ${t('Run')}</span>
+      <span>${keys('W', 'A', 'S', 'D')} ${t('Move')}</span><span>${keys('Shift')} <span id="shiftAction"></span></span>
       <span>${icon('mouse', 20)} ${t('Click to look around')}</span><span>${icon('mouse', 20)} ${t('Right-click to walk')}</span>
       <span>${keys('←', '→')} ${t('Turn camera')}</span><span>${icon('lens', 19)} ${t('Scroll to zoom')}</span>
       <span>${keys('M')} ${t('Canyon map')}</span><span>${keys('E')} ${t('Interact')}</span>
@@ -257,7 +258,7 @@ export class Interface {
     for (const event of ['pointerdown', 'pointerup', 'touchend', 'click'])
       window.addEventListener(event, unlock, { capture: true, passive: true })
     const release = () => {
-      player.clearKeys()
+      player.clearKeys(!this.fleet.riding)
       this.lastPointer.clear()
       this.padUp()
       canvas.classList.remove('dragging')
@@ -278,7 +279,6 @@ export class Interface {
   // and delegated click listeners stay attached to their original nodes.
   mount() {
     const ui = el('interface')
-    const p = this.player
     ui.innerHTML = markup(this.sound.touchInput)
     ui.hidden = false
     const volume = el('voiceVolume') as HTMLInputElement
@@ -307,11 +307,8 @@ export class Interface {
     pad.addEventListener('pointermove', (e) => this.padMove(e))
     pad.addEventListener('pointerup', () => this.padUp())
     pad.addEventListener('pointercancel', () => this.padUp())
-    el('run').addEventListener('click', () => {
-      p.touchRun = !p.touchRun
-      el('run').setAttribute('aria-pressed', String(p.touchRun))
-    })
-    el('run').setAttribute('aria-pressed', String(p.touchRun))
+    el('run').addEventListener('click', () => this.toggleRun())
+    this.syncRun()
     this.syncMenu()
     this.syncMode()
   }
@@ -430,6 +427,16 @@ export class Interface {
     this.hidden = !this.hidden
     this.syncMode()
   }
+  private syncRun() {
+    const riding = this.fleet.riding
+    el('run').setAttribute('aria-pressed', String(this.player.runToggled))
+    el('run').setAttribute('aria-label', t(riding ? 'Speed up the boat' : 'Run'))
+    el('shiftAction').textContent = t(riding ? 'Hold to speed up' : 'Toggle run')
+  }
+  private toggleRun() {
+    this.player.runToggled = !this.player.runToggled
+    this.syncRun()
+  }
   key(e: KeyboardEvent) {
     if (e.ctrlKey || e.metaKey || e.altKey) return
     if (e.code === 'Tab' && this.mode !== 'walk') {
@@ -452,6 +459,13 @@ export class Interface {
     if (['Space', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'PageDown', 'PageUp'].includes(e.code))
       e.preventDefault()
     if (!e.repeat && e.code !== 'KeyN') this.sound.begin()
+    if ((e.code === 'ShiftLeft' || e.code === 'ShiftRight') && !this.fleet.riding) {
+      if (!e.repeat && this.mode === 'walk') {
+        this.toggleRun()
+        if (!this.hidden) this.notice(this.player.runToggled ? 'Run on' : 'Run off')
+      }
+      return
+    }
     if (e.repeat && !this.player.keys.has(e.code)) return
     if (!e.repeat) {
       if (e.code === 'Escape') {
@@ -611,7 +625,7 @@ export class Interface {
     this.joystick = -1
     this.player.stick = { x: 0, y: 0 }
     el('thumb').style.transform = ''
-    el('run').setAttribute('aria-pressed', String(this.player.touchRun))
+    this.syncRun()
   }
   change(mode: Mode) {
     const p = this.player
@@ -636,7 +650,8 @@ export class Interface {
     el('notice').hidden = true
     window.clearTimeout(this.noticeTimer)
     this.canvas.classList.remove('dragging')
-    p.clearKeys()
+    // A map visit or conversation releases held keys but keeps the selected pace.
+    p.clearKeys(!this.fleet.riding)
     this.padUp()
     this.lastPointer.clear()
     p.photo = mode === 'photo'
@@ -897,8 +912,10 @@ export class Interface {
       const spot = n.spot,
         sh = spot.shop
       if (spot.kind === 'seat') p.sit(spot)
-      else if (spot.kind === 'boat') this.fleet.board(p)
-      else if (spot.note) {
+      else if (spot.kind === 'boat') {
+        el('notice').hidden = true
+        this.fleet.board(p)
+      } else if (spot.note) {
         this.change('message')
         p.observing = spot.note
         if (spot.note.id !== 'orrery') this.notes.add(spot.note.id === 'millstone' ? 'mill' : spot.note.id)
@@ -954,6 +971,7 @@ export class Interface {
     if (p.talking) p.talking.body.speak(this.sound.speech?.articulation ?? 0)
     if (zone !== this.lastZone) {
       this.lastZone = zone
+      this.syncRun()
       const label = el('district')
       label.textContent = zone
       label.classList.remove('enter')
@@ -1002,7 +1020,6 @@ export class Interface {
       }
     }
     el('rideInfo').hidden = !f.riding
-    el('run').setAttribute('aria-label', t(f.riding ? 'Speed up the boat' : 'Run'))
     el('pad').hidden = f.riding
     if (f.riding) el('rideBar').querySelector('div')!.style.width = (100 * f.rideTime) / f.duration + '%'
     if (p.arrived) {

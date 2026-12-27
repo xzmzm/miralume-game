@@ -30,7 +30,7 @@ Approach a local or a shop counter and press **E**. Each of the six residents an
 
 声音默认开启，游戏会记住你的静音设置。如果浏览器限制自动播放，请点击「开启声音」或「轻点开启声音」。在 iPad 上只拖动摇杆可能无法开启声音。如果扬声器图标仍显示静音，点一下即可取消静音。若只能听到水声，请在游戏菜单中调高**对白音量**。
 
-用 **W A S D** 移动，或右键点击步道自动行走。点击画面后移动鼠标即可环视，再次点击或按 **Esc** 显示光标，也可以直接拖动环视。按 **M** 打开地图，选择地点即可自动步行前往。走近居民或店铺柜台，按 **E** 互动。再次交谈可以听到另一句对白。点击对话框中的语言按钮可切换同一句对白的配音。按 **Esc** 打开菜单，将 **对白音量** 调到零，就能只听到峡谷里的环境声。
+用 **W A S D** 移动，或右键点击步道自动行走。按一下 **Shift** 开始奔跑，再按一下恢复原速。乘船时按住 **Shift** 加速，松开恢复船速。点击画面后移动鼠标即可环视，再次点击或按 **Esc** 显示光标，也可以直接拖动环视。按 **M** 打开地图，选择地点即可自动步行前往。走近居民或店铺柜台，按 **E** 互动。再次交谈可以听到另一句对白。点击对话框中的语言按钮可切换同一句对白的配音。按 **Esc** 打开菜单，将 **对白音量** 调到零，就能只听到峡谷里的环境声。
 
 也可以使用手柄或 Steam Deck。左摇杆移动，右摇杆环视，按住 **R2** 奔跑，按 **A** 互动，按 **B** 返回，按 **Y** 打开地图，按 **X** 进入拍照模式。在菜单和地图中，用方向键或左摇杆选择，按 **A** 确定。
 
@@ -50,7 +50,7 @@ Approach a local or a shop counter and press **E**. Each of the six residents an
 
 登山道从西岸栖云台和东岸云间茶室旁的露台出发。西岸的**风车花丘**可以启动风车，进石磨坊看齿轮带动磨盘。过**彩带云桥**后，在东岸的**铜镜星台**用黄铜望远镜寻找星群，或进穹顶星仪室加速行星仪。
 
-按 **M** 选择地图上的地点、自然手记条目或底部的房间按钮，角色会沿步道前往。导航条显示剩余路程。点小人、按 **R** 或按下手柄左摇杆，可以在散步和小跑之间切换，按住 **Shift** 还能加速。走近观察点按 **E**，可收集八篇手记。观星时按 **R**、手柄 **X** 或点击「转动铜轮」切换海龟、风帆和飞燕三幅星图。手记和商店特产分开记录，全部景点从一开始就能去。
+按 **M** 选择地图上的地点、自然手记条目或底部的房间按钮，角色会沿步道前往。导航条显示剩余路程。点小人、按 **R** 或按下手柄左摇杆，可以在散步和小跑之间切换。按 **Shift** 开启或关闭奔跑。走近观察点按 **E**，可收集八篇手记。观星时按 **R**、手柄 **X** 或点击「转动铜轮」切换海龟、风帆和飞燕三幅星图。手记和商店特产分开记录，全部景点从一开始就能去。
 
 ## A walk around the canyon
 
@@ -77,7 +77,8 @@ Open the map and choose a pin, a field note or one of the two rooms. Follow the 
 | Action | Keyboard and mouse |
 | --- | --- |
 | Walk | **W A S D**, or right-click a spot on the path |
-| Run or speed up the boat | Hold **Shift** |
+| Toggle running | Tap **Shift**. Tap again to return to your previous pace |
+| Speed up the boat | Hold **Shift** |
 | Look around | Click the view and move the mouse. Click again or press **Esc** to show the cursor. You can also drag, or use **← →** and **Page Up / Page Down** |
 | Move forward or back | **↑ ↓** |
 | Zoom | Scroll |
@@ -86,7 +87,7 @@ Open the map and choose a pin, a field note or one of the two rooms. Follow the 
 | Switch between English and 简体中文 | **L** |
 | Open or close the canyon map | **M** |
 | Walk to a landmark | Choose a pin or its name on the map |
-| Toggle jogging for this walk | Click the running figure beside the distance or press **R**. Hold **Shift** to sprint |
+| Toggle jogging for this walk | Click the running figure beside the distance or press **R** |
 | Interrupt a guided walk | Start walking manually, press **Esc**, or click the cross |
 | Photo mode | **P** to enter or leave, **Space** or **Save photo** to save a PNG |
 | Enter or exit full screen | Click the four-corner icon beside the menu or press **F** |

@@ -63,7 +63,7 @@ try {
   const reset = () => page.evaluate(() => ui.action('return'))
 
   assert.equal((await get()).input, undefined)
-  assert.ok(await page.locator('#hints .keyOnly').isVisible())
+  assert.ok(await page.locator('#hints .keyOnly').filter({ hasText: 'Toggle run' }).isVisible())
   const start = await get()
   await hold([0.1, -0.1, 0.1, 0], [], 20)
   assert.equal((await get()).s, start.s, 'stick drift must not move the traveler')
@@ -87,8 +87,8 @@ try {
   await hold([0, 0, 0, 0], [], 2)
   await hold([0, -1, 0, 0], [], 4)
   assert.equal((await get()).input, 'pad')
-  assert.ok(await page.locator('#hints .padOnly').isVisible())
-  assert.ok(await page.locator('#hints .keyOnly').isHidden())
+  assert.ok(await page.locator('#hints .padOnly').filter({ hasText: 'Run' }).isVisible())
+  assert.ok(await page.locator('#hints .keyOnly').filter({ hasText: 'Toggle run' }).isHidden())
   await shot('walk')
 
   let before = await get()

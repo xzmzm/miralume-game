@@ -168,7 +168,7 @@ test('a full tour really walks the stairs, both spans, and each shop at variable
   for (const id of ['lirio', 'view', 'high', 'nube', 'azul', 'sol', 'low', 'boat', 'atlas', 'start']) {
     const goal = dest(id)
     assert.ok(actor.walkTo(goal, goal.title, goal.yaw), id)
-    actor.keys.add('ShiftLeft')
+    actor.runToggled = true
     let frames = 0
     while (actor.route.length && frames++ < 1800) {
       const dt = randomDt(0.013, 0.05)
@@ -421,7 +421,7 @@ test('walk the entire cliff circuit from the original spawn, back through both p
   ]) {
     const target = dest(id)
     assert.ok(actor.walkTo(target, target.title, target.yaw))
-    actor.keys.add('ShiftLeft')
+    actor.runToggled = true
     let frames = 0
     while (actor.route.length && frames++ < 1600) {
       const y = actor.y,
@@ -706,7 +706,7 @@ test('the rendered path has a floor and headroom through the carved rock, under 
 
 test('the glass walk, both summit climbs and observation points form a continuous walking tour', () => {
   actor.place(spawn, spawn.yaw)
-  actor.keys.add('ShiftLeft')
+  actor.runToggled = true
   const randomStep = random(7294)
   const visited = new Set<string>()
   const gates = new Set<string>()

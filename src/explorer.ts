@@ -55,7 +55,7 @@ export class Explorer {
   stalled = 0
   keys = new Set<string>()
   stick = { x: 0, y: 0 }
-  touchRun = false
+  runToggled = false
   padRun = false
   seat: Spot | undefined
   seatedAt: Point | undefined
@@ -91,6 +91,7 @@ export class Explorer {
   }
   place(p: Point, yaw: number, pitch = 0.082) {
     this.stop()
+    this.runToggled = false
     this.x = p.x
     this.s = p.s
     this.layer = p.layer ?? 0
@@ -208,12 +209,13 @@ export class Explorer {
     return district(this.x, this.s, this.layer)
   }
   get running() {
-    return this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || this.touchRun || this.padRun
+    return this.runToggled || this.padRun
   }
-  clearKeys() {
+  clearKeys(keepRun = false) {
     this.keys.clear()
     this.stick.x = this.stick.y = 0
-    this.touchRun = this.padRun = false
+    this.padRun = false
+    if (!keepRun) this.runToggled = false
   }
   findNear() {
     if (this.seat) return { label: 'Stand up', spot: this.seat }
