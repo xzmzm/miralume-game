@@ -78,10 +78,12 @@ function veranda(b: Batch, r: RNG, paths: Paths) {
       b.rod(frame(i, 0), frame(i + 1, 0), 0.039, 0.039, brass, 'gold', 5, false)
     }
     if (k % 2 === 0) {
-      const mid = arc((k + 0.5) / 6, 0.08, 0.16)
-      b.box(mid, 1.76, 0.425, 0.394, deep, 'stone', -PI * (1 - (k + 0.5) / 6))
+      // The long axis follows the curved rail. The vines face the river.
+      const f = (k + 0.5) / 6,
+        mid = arc(f, 0.08, 0.16)
+      b.box(mid, 1.76, 0.425, 0.394, deep, 'stone', -PI * f)
       for (const a of [0.33, 0.5, 0.67]) shrub(b, r, arc((k + a) / 6, 0.29, 0.29), 0.89, 13, 6)
-      hanging(b, r, arc((k + 0.5) / 6, 0.34, 0.46), 2.19, 1.49, -PI * (1 - (k + 0.5) / 6))
+      hanging(b, r, arc(f, 0.34, 0.35), 2.19, 1.49, -PI * f)
     }
   }
   // A central aisle connects the tunnel, the stair and the river rail.
@@ -303,7 +305,7 @@ function stairwell(b: Batch, paths: Paths) {
     b.box(v(cx, mid + h, -end), width, 0.096, 0.16, walnut, 'oak')
     b.box(v(right, mid + h, -center), 0.16, 0.096, span, walnut, 'oak')
   }
-  landscape(b, cx, mid + 2.68, -end + 0.18, 1)
+  landscape(b, cx, mid + 2.96, -end + 0.14, 1)
   for (const s of [73.56, 77.4])
     framedPrint(b, v(right - 0.2, tea.y + 1.54, -s), -PI / 2, s > 74 ? 5 : 4, 1.74)
   for (const x of [left + 0.56, right - 0.56])

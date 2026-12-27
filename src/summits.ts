@@ -310,7 +310,7 @@ function arch(b: Batch, p: V, yaw: number, r: number, dy: number) {
   }
   b.box(front(0, h * 0.51, 0.114), 0.048, h, 0.071, brass, 'gold', yaw)
   b.box(front(0, h * 0.64, 0.114), 2 * w, 0.055, 0.071, brass, 'gold', yaw)
-  b.box(front(0, 0, 0.055), 2 * w + 0.41, 0.132, 0.498, stucco, 'stone', yaw)
+  b.box(front(0, 0), 2 * w + 0.41, 0.132, 0.336, stucco, 'stone', yaw)
   const arc = (i: number, d: number, z: number) =>
     front(d * w * cos((PI * i) / 14), h + d * w * sin((PI * i) / 14), z)
   for (let i = 0; i < 14; i++) {

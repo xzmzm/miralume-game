@@ -8,6 +8,7 @@ import { Routes, type Point, distance } from './routes.ts'
 import { frameNote } from './encounters.ts'
 import type { Observation } from './observations.ts'
 import { Walker } from './walker.ts'
+import { CameraSweep } from './camera.ts'
 import { Neighbours, type Local } from './townsfolk.ts'
 export type Nearby = { label: string; local?: Local; spot?: Spot }
 export const spawn = { x: -11.4, s: 0.21, yaw: 0.354, pitch: 0.085 }
@@ -31,6 +32,7 @@ export class Explorer {
   cameraPitch = spawn.pitch
   cameraShoulder = 1.91
   cameraHeight = 2.37
+  private cameraSweep: CameraSweep
   intro = 1
   assist = true
   timeSinceLook = 50
@@ -72,6 +74,7 @@ export class Explorer {
   goalRing: T.Mesh
   constructor(g: Painter, paths: Paths) {
     this.g = g
+    this.cameraSweep = new CameraSweep(g.scene)
     this.paths = paths
     this.routes = new Routes(paths)
     this.body = new Walker(g)
@@ -416,6 +419,11 @@ export class Explorer {
     cam.fov = local.vendor ? 43 : narrow ? 61 : 47
     cam.updateProjectionMatrix()
   }
+  positionCamera(center: T.Vector3, desired: T.Vector3, range: number, dt: number, limit = range) {
+    const distance = range * this.cameraSweep.limit(center, desired, limit / range)
+    this.cameraDistance = min(distance, damp(this.cameraDistance, distance, 8.2, dt))
+    this.g.camera.position.lerpVectors(center, desired, this.cameraDistance / range)
+  }
   updateCamera(dt: number) {
     if (this.observing) {
       this.body.root.visible = false
@@ -448,7 +456,7 @@ export class Explorer {
     }
     const slope = (ahead(1.91) - ahead(-1.91)) / 3.82
     const pitchAssist =
-      this.moving && !this.seat && !this.photo && this.pitch > -0.13
+      (this.moving || slope < 0) && !this.seat && !this.photo && this.pitch > -0.13
         ? ease(0.86, 1.65, this.timeSinceLook) * clamp(slope, -0.7, 0.7) * 0.62
         : 0
     this.cameraPitch = damp(this.cameraPitch, clamp(this.pitch - pitchAssist, -1, 1.26), 8.8, dt)
@@ -493,9 +501,7 @@ export class Explorer {
         break
       }
     }
-    this.cameraDistance = min(maxDist, damp(this.cameraDistance, maxDist, 8.2, dt))
-    const fraction = this.cameraDistance / range
-    cam.position.lerpVectors(center, desired, fraction)
+    this.positionCamera(center, desired, range, dt, maxDist)
     const close = ease(2.05, 0.79, this.cameraDistance)
     this.body.root.visible = !this.photo && close < 0.83
     cam.lookAt(cam.position.clone().add(look))

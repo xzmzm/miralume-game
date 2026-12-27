@@ -17,7 +17,7 @@ function villageTip(s: number, y: number, extent: number, tip: number) {
   return lane + ridge.half + 0.87
 }
 
-// Elliptical galleries are built from a revolved section, open at the rock.
+// Elliptical galleries are built from a revolved section.
 // The frontmost part of the terrace lies at radius "tip" from midriver.
 function pavilion(
   b: Batch,
@@ -43,6 +43,18 @@ function pavilion(
       p: pt(lerp(-arc, arc, u), lerp(lo, hi, t), lerp(r0, r1, t)),
       c: t ? top : c,
     }))
+    // The upper paths can look behind a gallery where the rock recedes.
+    // Close the chord between its ends, following each change of radius.
+    b.geo(m === 'window' ? 'wall' : m).quad(
+      pt(-arc, lo, r0),
+      pt(arc, lo, r0),
+      pt(arc, hi, r1),
+      pt(-arc, hi, r1),
+      c,
+      1,
+      1,
+      top,
+    )
   }
   function soffit(dy: number, radius: number, c: number, m: Surface) {
     const origin = v(side * wall, y + dy, -s)
@@ -51,18 +63,19 @@ function pavilion(
         a1 = lerp(-arc, arc, (i + 1) / n)
       b.geo(m).tri(origin, pt(a, dy, radius), pt(a1, dy, radius), tint(c, 0.58), c, c)
     }
+    b.geo(m).tri(origin, pt(arc, dy, radius), pt(-arc, dy, radius), tint(c, 0.58), c, c)
   }
   // Limestone deck, soffit and a continuous oxidised-brass reveal.
   const bands: [number, number, number, number, number, Surface][] = [
     [-1.14, -0.69, -1.32, -0.34, 0xab9f82, 'stone'],
     [-0.69, -0.58, -0.34, -0.08, stucco, 'stone'],
     [-0.58, -0.44, -0.08, 0.012, deep, 'flat'],
-    [-0.44, -0.39, 0.012, 0.025, bronze, 'gold'],
-    [-0.39, 0.024, 0.025, 0.02, coating, 'stone'],
+    [-0.44, -0.39, 0.02, 0.031, bronze, 'gold'],
+    [-0.44, 0.024, 0.012, 0.02, coating, 'stone'],
     [0.024, 0.075, 0.02, -0.065, ivory, 'stone'],
   ]
   for (const part of bands) band(...part)
-  soffit(-1.14, -1.32, 0x86704e, 'oak')
+  soffit(-1.14, -1.32, 0x86704e, 'stone')
   soffit(0.075, -0.062, 0x998265, 'stone')
   // A recessed core and three sweeping stone ribs carry the floor back into
   // the wall. Keep sufficient clearance above each public stair flight.
@@ -102,7 +115,9 @@ function pavilion(
       5,
     )
   }
-  const points = Array.from({ length: n + 1 }, (_, i) => pt(lerp(-arc, arc, i / n), 0.08, -0.14))
+  const points = Array.from({ length: n + 1 }, (_, i) =>
+    pt(lerp(-arc + 0.032, arc - 0.032, i / n), 0.075, -0.14),
+  )
   rail(b, points, 0.98, rich ? 1.6 : 2, false)
   const inset = rich ? -1.72 : -1.22
   const edge = style === 1 ? -0.79 : inset + 0.42
@@ -136,12 +151,14 @@ function pavilion(
     }
   }
   if (style === 1) {
+    band(h - 0.16, h - 0.15, inset - 0.12, inset + 0.24, deep)
     band(h - 0.15, h + 0.09, inset + 0.24, inset + 0.98, coating, 'stone')
     band(h + 0.09, h + 0.44, inset + 0.98, inset + 0.99, coating)
     band(h + 0.44, h + 0.73, inset + 0.99, inset + 0.7, 0xf1eee3)
     band(h + 0.73, h + 1.17, inset + 0.7, inset - 0.16, coating)
     soffit(h + 1.17, inset - 0.16, deep, 'stone')
   } else {
+    band(h - 0.16, h - 0.19, inset - 0.12, inset + 0.05, deep)
     band(h - 0.19, h - 0.07, inset + 0.05, edge, 0x643c20, 'oak')
     band(h - 0.06, h + 0.16, edge, edge + 0.28, deep)
     band(h + 0.16, h + 0.28, edge + 0.28, edge + 0.31, 0xca9e57, 'gold')

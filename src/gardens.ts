@@ -167,10 +167,15 @@ export function gardens(g: Painter, paths: Paths) {
     excavate(b)
     marker(b, paths, side, 24.55, 5, 1, 2.08)
     marker(b, paths, side, -16.23, 6, -1, 1.54)
-    const x = side * (shore(side, HIGH - 3) - 0.36)
-    // Slender wayfinding plates just off the two approaches.
-    label(b, v(x, level(side, HIGH) + 1.856, -HIGH + 2.99), 0, 5, 1.694, 0.477)
-    b.col(x, level(side, HIGH), -HIGH + 3.06, 2.21, 0.056, iron, 'gold', 8)
+    const x = side * (shore(side, HIGH - 3) - 0.36),
+      y = level(side, HIGH)
+    // The signs sit outside the parapet. Socket them into corbels tied
+    // back into the bridge so the approaches stay clear.
+    b.box(v(x, y - 0.114, -HIGH + 2.81), 0.49, 0.23, 0.86, ivory, 'stone')
+    b.beam(v(x, y - 0.19, -HIGH + 3.05), v(x, y - 0.87, -HIGH + 2.4), 0.31, 0.28, stucco, 'stone')
+    b.col(x, y, -HIGH + 3.06, 0.16, 0.126, bronze, 'gold', 8)
+    label(b, v(x, y + 1.856, -HIGH + 2.99), 0, 5, 1.694, 0.477)
+    b.col(x, y, -HIGH + 3.06, 2.21, 0.056, iron, 'gold', 8)
     paths.disc(x, HIGH - 3.06, 0.093, 2.22)
     clearRooms(b)
     b.finish(g.materials, g.scene, 1, 'Terrace gardens')

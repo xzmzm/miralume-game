@@ -87,7 +87,7 @@ function gateway(
   archivolt(b, at, 0.38, 0.19, top)
   for (const j of [-1, 1]) {
     const depth = indoor ? 0.28 : 3.82
-    const left = h - 0.014
+    const left = h + 0.018
     b.box(
       at((j * (extent + left)) / 2, top / 2, -depth / 2),
       extent - left,
@@ -98,6 +98,8 @@ function gateway(
       yaw,
     )
     const axis = j * (h + 0.137)
+    // The feet of the two jambs project into the upstairs lounge.
+    if (indoor) paths.box(x, s + axis, 0.6, 0.58, spring, true, 1)
     for (const [low, high, w, d, col] of [
       [0, 0.61, 0.54, 0.56, stucco],
       [0.61, 0.7, 0.58, 0.6, bronze],
@@ -117,7 +119,10 @@ function gateway(
     }
   }
   if (!indoor) {
-    b.box(at(0, top - 0.45, -1.82), extent * 2, 1.42, 3.75, 0x8b8879, 'wall', yaw)
+    // The vault climbs behind the east portal. Keep the lintel above it
+    // all the way to the back of the masonry, with a level roofline.
+    const lift = Math.max(0, galleryHeight(x - normal * 3.7, s) - y)
+    b.box(at(0, top - 0.45 + lift / 2, -1.82), extent * 2, 1.42 - lift, 3.75, 0x8b8879, 'wall', yaw)
     b.box(at(0, top - 0.64, 0), extent * 2 + 0.18, 0.2, 0.61, stucco, 'stone', yaw)
     b.box(at(0, top - 0.48, 0), extent * 2 + 0.27, 0.075, 0.66, bronze, 'gold', yaw)
     for (let i = -7; i <= 7; i++) {

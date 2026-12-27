@@ -239,6 +239,7 @@ export function tideSteps(g: Painter) {
     tideCorner(b, d, true)
     stairRun(b, across(reef.hall), reef.mouth, reef.bend - h, h, door.exit, true)
     const stairs = new Group()
+    stairs.userData.worldSpace = true
     b.finish(g.materials, stairs, 1, 'Tide steps')
     stairs.traverse((o) => o.layers.enable(5))
     g.scene.add(stairs)

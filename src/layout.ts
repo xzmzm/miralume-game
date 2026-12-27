@@ -93,6 +93,13 @@ const east = [
   [73, 14.5],
 ]
 export function shore(side: Side, s: number) {
+  // The straight upper tread of the jetty stairs meets this entire edge.
+  if (side === -1 && abs(s - quay.s) <= quay.half)
+    return lerp(
+      curve(west, quay.s - quay.half),
+      curve(west, quay.s + quay.half),
+      0.5 + (s - quay.s) / (2 * quay.half),
+    )
   if (abs(s - LOW) <= 2.12) return side === -1 ? 12 : 12.7
   if (abs(s - HIGH) <= 2.73) return side === -1 ? 13.7 : 12.7
   return curve(side === -1 ? west : east, s)

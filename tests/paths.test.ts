@@ -31,7 +31,7 @@ import { reef, reefGate, ridge, REEF, RIDGE, flightLevel } from '../src/trails.t
 import { locations } from '../src/guide.ts'
 import { distance, type Point } from '../src/routes.ts'
 import { markets } from '../src/shops.ts'
-import { buildLand, rockX } from '../src/terrain.ts'
+import { buildLand, falls, rockX } from '../src/terrain.ts'
 import { galleries } from '../src/pavilions.ts'
 import { gardens } from '../src/gardens.ts'
 import { promenades } from '../src/stonework.ts'
@@ -47,7 +47,9 @@ const painter = {
   materials: {},
   shader: () => new T.MeshBasicMaterial(),
 } as Painter
+buildLand(painter)
 promenades(painter, paths)
+galleries(painter)
 markets(painter, paths)
 gardens(painter, paths)
 tideSteps(painter)
@@ -56,7 +58,13 @@ skybridge(painter)
 summits(painter, paths)
 workshops(painter, paths)
 underwaterWalk(painter, paths, painter.scene)
+seabed(painter, painter.scene)
 addObservations(paths)
+const fleet = new Fleet(
+  painter,
+  paths,
+  Array.from({ length: 4 }, () => new T.Vector4()),
+)
 const staticMeshes: T.Mesh[] = []
 painter.scene.traverse((m) => {
   // The stairs are grouped for visibility but baked in world coordinates.
@@ -64,11 +72,6 @@ painter.scene.traverse((m) => {
   if (!(m instanceof T.Mesh) || !m.geometry.index || m.name === 'Alpine flowers') return
   if (m.parent === painter.scene || m.name.startsWith('Tide steps ')) staticMeshes.push(m)
 })
-const fleet = new Fleet(
-  painter,
-  paths,
-  Array.from({ length: 4 }, () => new T.Vector4()),
-)
 const actor = new Explorer(painter, paths)
 const network = actor.routes
 const dest = (id: string) => locations.find((d) => d.id === id)!
@@ -208,6 +211,42 @@ test('guided cruise passes both bridges and returns safely, including early dise
     assert.equal(actor.body.seated, false)
   }
 })
+test('the widest side views stay under Willow Bridge on both legs of the cruise', () => {
+  const bridge = surfaces('Willow Bridge stone')
+  const ray = new T.Raycaster()
+  const previousRange = actor.cameraRange
+  actor.cameraRange = 6.45
+  fleet.board(actor)
+  try {
+    for (const side of banks) {
+      let nearest = Infinity
+      for (let i = 0; i <= 800; i++) {
+        const p = fleet.route.getPointAt(i / 800)
+        const d = Math.abs(p.z + bridges[0].s)
+        if (side * p.x > 0 && d < nearest) {
+          nearest = d
+          fleet.rideTime = (fleet.duration * i) / 800
+        }
+      }
+      assert.ok(nearest < 0.21)
+      fleet.update(0, 0, actor)
+      actor.yaw = actor.desiredYaw = (-side * Math.PI) / 2
+      actor.pitch = actor.desiredPitch = 0.408
+      actor.cameraDistance = actor.cameraRange
+      fleet.update(0, 0, actor)
+      const eye = painter.camera.position
+      const target = new T.Vector3(actor.x, actor.y + 1.15, -actor.s)
+      ray.far = eye.distanceTo(target)
+      ray.set(eye, target.sub(eye).normalize())
+      assert.ok(ray.far > 3, 'side view too close to the boat')
+      assert.equal(ray.intersectObjects(bridge).length, 0, 'inside the bridge arch')
+    }
+  } finally {
+    actor.cameraRange = previousRange
+    fleet.disembark(actor)
+  }
+})
+
 test('pedestrian routes stay off the river and shopkeepers are behind the counters', () => {
   const locals = actor.locals.all
   assert.equal(locals.filter((n) => n.vendor).length, shops.length)
@@ -559,20 +598,24 @@ test('walls, both railings, the stair divider and the two stacked tea floors are
   assert.ok(against(stair.low, 74, 0, 80).s < stair.end)
 })
 
-const outdoor = { scene: new T.Scene(), materials: {}, shader: painter.shader } as Painter
-buildLand(outdoor)
-galleries(outdoor)
-seabed(outdoor, outdoor.scene)
 function surfaces(name: string) {
-  const meshes = outdoor.scene.children.filter((m): m is T.Mesh => m instanceof T.Mesh && m.name === name)
+  const meshes = staticMeshes.filter((m) => m.name === name)
   assert.ok(meshes.length, name)
   for (const mesh of meshes) mesh.material = new T.MeshBasicMaterial({ side: T.DoubleSide })
   return meshes
 }
 
-test('both enclosed descents are hidden by the bank when seen from a passing boat', () => {
+test('both descents and the bookshop floor are hidden behind the river bank', () => {
   const cliffs = surfaces('Karst cliff')
   const ray = new T.Raycaster()
+  const shop = shops.find((s) => s.id === 'atlas')!
+  for (const s of [-2, 0, 2, 4]) {
+    const eye = new T.Vector3(-2, 2.29, -s)
+    const floor = new T.Vector3(-entrance(shop) - shop.depth / 2, level(-1, shop.s) - 0.18, -shop.s)
+    ray.far = eye.distanceTo(floor) - 0.05
+    ray.set(eye, floor.sub(eye).normalize())
+    assert.ok(ray.intersectObjects(cliffs).length, 'exposed bookshop floor from ' + s)
+  }
   for (const side of banks) {
     const door = reefGate(side)
     for (let s = door.s + reef.half; s < reef.hall - reef.half; s += 0.5) {
@@ -621,6 +664,103 @@ test('the cliff houses beside the ridge stairs retain their decks, windows and r
   }
 })
 
+test('each waterfall beside the ridge has continuous rock on both sides', () => {
+  const stacks = surfaces('Water source cliff')
+  const ray = new T.Raycaster()
+  for (const f of falls) {
+    if (f.s < ridge.gate) continue
+    for (const ds of [-0.56, 0, 0.56]) {
+      for (let y = 2; y < f.h - 4; y += 1.25) {
+        const start = ridge.entry - ridge.half
+        ray.far = start - Math.abs(f.x) + 0.4
+        ray.set(new T.Vector3(f.side * start, y, -f.s - ds), new T.Vector3(-f.side, 0, 0))
+        const hits = ray.intersectObjects(stacks)
+        assert.ok(
+          hits.length >= 2 && hits.at(-1)!.distance - hits[0].distance > 0.36,
+          'open rock behind waterfall at ' + [f.s + ds, y],
+        )
+      }
+    }
+  }
+})
+
+test('the stair supports and portal masonry stay outside the gallery vaults', () => {
+  const joists = surfaces('Ridge trail oak')
+  const ray = new T.Raycaster()
+  for (const x of [westBend, eastBend]) {
+    for (let s = ridge.gate; s < 81; s += 0.17) {
+      for (const dx of [-1.2, 0, 1.2]) {
+        const y = paths.height(x + dx, s)
+        ray.far = 3.9
+        ray.set(new T.Vector3(x + dx, y + 0.1, -s), new T.Vector3(0, 1, 0))
+        assert.equal(ray.intersectObjects(joists).length, 0, 'beam in vault at ' + [x + dx, s])
+      }
+    }
+  }
+  const gateway = surfaces('Cascade Bridge wall')
+  // The eastern approach rises immediately behind the door.
+  ray.far = 4.1
+  for (let x = cascade.right + 0.6; x < cascade.right + 4; x += 0.2) {
+    const y = paths.height(x, cascade.s)
+    ray.set(new T.Vector3(x, y, -cascade.s), new T.Vector3(0, 1, 0))
+    assert.equal(ray.intersectObjects(gateway).length, 0, 'low lintel at ' + x)
+  }
+})
+
+test('both bridge signs have footings and the last river arches have piers', () => {
+  const footings = surfaces('Terrace gardens stone')
+  const piers = surfaces('Arcades wall')
+  const ray = new T.Raycaster()
+  for (const side of banks) {
+    const x = side * (shore(side, HIGH - 3) - 0.36)
+    ray.far = 0.2
+    ray.set(new T.Vector3(x, SUMMIT + 0.09, -HIGH + 3.06), new T.Vector3(0, -1, 0))
+    assert.ok(ray.intersectObjects(footings).length, 'unsupported sign on bank ' + side)
+    ray.far = 2
+    ray.set(new T.Vector3(side * shore(side, ridge.gate), 1, -ridge.gate), new T.Vector3(side, 0, 0))
+    assert.ok(ray.intersectObjects(piers).length, 'missing pier on bank ' + side)
+  }
+})
+
+test('the camera stays on the traveler’s side of rocks, storefronts and overhanging balconies', () => {
+  // Raycast the actual triangles independently of the camera's collision index.
+  const walls = staticMeshes.filter((m) => / (stone|cliff|moss|wall|paving|flat|window)$/.test(m.name))
+  for (const m of walls) (m.material as T.Material).side = T.DoubleSide
+  const ray = new T.Raycaster()
+  const previousRange = actor.cameraRange
+  const views = [
+    [ridge.entry, 84, Math.PI / 2, 0.018, RIDGE, 4.9],
+    [-31.36, 80.29, Math.PI, 0.48, RIDGE, 4.9],
+    [50.64, 38.29, -Math.PI / 4, 0.06, RIDGE, 4.91],
+    [16.32, -27, 0, 0, 0, 4.89],
+    [17.64, 38, Math.PI, 0.076, 0, 4.89],
+    [16.64, 21.29, -Math.PI / 2, 0.48, 0, 4.91],
+    [-17.28, 32.01, 0.262, 0.08, 0, 6.3],
+    [-14.72, 5.13, 2.356, 0.75, 0, 6.3],
+    [17.28, -5.11, 4.974, 0.75, 0, 6.3],
+  ] as const
+  try {
+    for (const [x, s, yaw, pitch, layer, range] of views) {
+      const here = [x, s, yaw].join(', ')
+      assert.ok(paths.clear(x, s, 0.315, layer), here)
+      actor.cameraRange = range
+      actor.place({ x, s, layer }, yaw, pitch)
+      for (let i = 0; i < 24; i++) actor.updateCamera(0.03)
+      assert.ok(actor.body.root.visible, 'camera collapsed at ' + here)
+      const eye = painter.camera.position
+      for (const height of [1.17, 1.58]) {
+        const point = new T.Vector3(x, actor.y + height, -s)
+        ray.far = eye.distanceTo(point) - 0.08
+        ray.set(eye, point.sub(eye).normalize())
+        const hit = ray.intersectObjects(walls, false)[0]
+        assert.ok(!hit, hit?.object.name + ' hides the traveler at ' + here)
+      }
+    }
+  } finally {
+    actor.cameraRange = previousRange
+  }
+})
+
 test('the rendered path has a floor and headroom through the carved rock, under the buildings and up the tea stairs', () => {
   // Sample both edges as well as the centre. Test triangles rather than
   // vertices: a long boulder face can span the path with all corners outside.
@@ -654,6 +794,9 @@ test('the rendered path has a floor and headroom through the carved rock, under 
   run(stair.high, stair.door + 1, stair.high, stair.turn + 1.4, 0.71)
   run(stair.high, stair.turn + 1.4, stair.low, stair.turn + 1.4, 0.71)
   run(stair.low, stair.turn + 1.4, stair.low, tea.s, 0.71)
+  run(17.11, 63, 17.11, 69, 0.46)
+  run(-14.1, quay.s, -4.84, quay.s, 0.82)
+  run(-5.6, -30, -5.6, -23, 0.59)
   assert.ok(samples.length > 2400)
   for (const d of banks) {
     const gate = reefGate(d)
@@ -674,7 +817,7 @@ test('the rendered path has a floor and headroom through the carved rock, under 
     bounds = new T.Box3(),
     hit = new T.Vector3()
   const ray = new T.Ray(new T.Vector3(), new T.Vector3(0, -1, 0))
-  for (const m of [...staticMeshes, ...outdoor.scene.children]) {
+  for (const m of staticMeshes) {
     if (!(m instanceof T.Mesh) || !m.geometry.index) continue
     const vertices = m.geometry.attributes.position,
       index = m.geometry.index.array
@@ -684,7 +827,7 @@ test('the rendered path has a floor and headroom through the carved rock, under 
       b.fromBufferAttribute(vertices, index[i + 1])
       c.fromBufferAttribute(vertices, index[i + 2])
       bounds.makeEmpty().expandByPoint(a).expandByPoint(b).expandByPoint(c)
-      if (bounds.min.z > 9 || bounds.max.z < -103 || bounds.max.y < -10 || bounds.min.y > 62.1) continue
+      if (bounds.min.z > 31 || bounds.max.z < -103 || bounds.max.y < -10 || bounds.min.y > 62.1) continue
       for (let x = Math.floor(bounds.min.x - 0.2); x <= bounds.max.x + 0.2; x++)
         for (let s = Math.floor(-bounds.max.z - 0.2); s <= -bounds.min.z + 0.2; s++) {
           const ids = cells.get(x * 128 + s)

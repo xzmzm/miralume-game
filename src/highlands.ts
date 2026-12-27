@@ -3,6 +3,8 @@ import { Batch, Geo } from './geo.ts'
 import type { Painter } from './render.ts'
 import { v, type V, type RNG, sin, cos, PI, lerp, tint, random, abs } from './math.ts'
 import { banks, type Side } from './layout.ts'
+import { rockX } from './terrain.ts'
+import { stair } from './circuit.ts'
 import {
   climbs,
   ridge,
@@ -73,11 +75,13 @@ function climb(b: Batch, side: Side, r: RNG) {
         const u = lerp(from, to, i / n)
         return at(u, d * (h - 0.064), flightLevel(flights, u) + 0.032)
       })
-      rail(b, edge, 1.04, 1.22, false)
+      // The handrail follows the smooth incline. Sink its feet through
+      // the half-step between that incline and the actual stone treads.
+      rail(b, edge, 1.04, 1.22, false, 0.14)
       for (let i = 2; i < n; i += 5) {
         const p = edge[i]
         if (d === -1) {
-          standard(b, p, 2.25)
+          standard(b, p.clone().add(v(0, -0.14, 0)), 2.39)
           hanging(
             b,
             r,
@@ -91,19 +95,40 @@ function climb(b: Batch, side: Side, r: RNG) {
           const a = lerp(from, to, i / n)
           const pos = at(a, h + 0.26, flightLevel(flights, a))
           b.box(pos, 0.52, 0.71, 0.52, stucco, 'stone')
+          b.beam(at(a, h - 0.18, pos.y - 0.41), at(a, h + 0.57, pos.y - 0.41), 0.61, 0.15, ivory, 'stone')
           shrub(b, r, pos.clone().add(v(0, 0.34, 0)), 0.78, 13)
         }
       }
     }
-    // Recess the joists into the wall, leaving the lower gallery clear.
-    for (let j = 0; j < n; j += 2) {
+    // The cross-flight spans a gap. Tie its ends into the two landings
+    // instead of sending the joists straight out over the river.
+    if (bend) {
+      for (const d of banks) {
+        const chord = (u: number) => at(u, d * (h - 0.28), flightLevel(flights, u) - 0.71)
+        b.beam(chord(from - 0.38), chord(to + 0.38), 0.29, 0.42, oak, 'oak')
+      }
+      return
+    }
+    // Bed each bracket in the actual cliff. At the tea stairs short
+    // masonry piers take the load in front of the glazed stairwell.
+    const lower = flights === climbs.lower
+    for (let j = lower ? 0 : 1; j < n; j += 2) {
       const u = lerp(from, to, (j + 0.45) / n),
         k = flightLevel(flights, u)
-      const tip = at(u, -h + 0.36, k - 0.61),
-        back = at(u, bend ? 7.14 : 11.8, k - 0.61)
-      b.beam(tip, back, 0.36, 0.37, oak, 'oak')
-      b.beam(tip, at(u, h + 0.94, k - 2.43), 0.26, 0.241, deep, 'oak')
-      b.beam(at(u, h + 0.94, k - 2.48), at(u, bend ? 7.14 : 11.8, k - 2.48), 0.292, 0.27, oak, 'oak')
+      const pier = side > 0 && lower && u < stair.end + 1.2
+      const anchor = (y: number) => {
+        const x = pier ? stair.low - stair.half - 1 : side * rockX(side, u, y) + 1.14
+        return v(side * x, y, -u)
+      }
+      const tip = at(u, -h + 0.36, k - 0.61)
+      const socket = anchor(k - 0.61)
+      if (pier) {
+        const base = ridge.startY - 5.4
+        b.col(socket.x, base, socket.z, socket.y - base, 0.43, stucco, 'stone', 8)
+        b.box(anchor(socket.y - 0.24), 1.05, 0.3, 1.05, ivory, 'stone')
+      }
+      b.beam(tip, socket, 0.36, 0.37, oak, 'oak')
+      b.beam(tip, anchor(k - 2.48), 0.26, 0.241, deep, 'oak')
     }
   }
   path(along(entry), gate, turn - h, climbs.lower)

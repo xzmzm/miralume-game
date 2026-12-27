@@ -48,6 +48,14 @@ export function rim(side: Side, s: number) {
   const meadow = ease(17, 26, s) * ease(68, 57, s)
   return lerp(natural, ridge.y - 1.46 + noise(s * 0.18, side) * 0.56, meadow)
 }
+// On the return flights the natural ridge sometimes drops below the
+// joists. Carry the rock up to their sockets, fading into the meadow.
+function crest(side: Side, s: number) {
+  const height = rim(side, s)
+  if (s < ridge.north || s > ridge.turn) return height
+  const top = flightLevel(climbs.upper, s) + 3.62 + noise(s * 0.21, side) * 0.92
+  return lerp(height, max(height, top), ease(ridge.north, ridge.north + 2, s))
+}
 // Leave a full-height alcove for each row of houses by the switchback.
 // A boulder can reach the windows even if its centre is below the ledge.
 function villageWall(side: Side, s: number, y: number, ry = 0, rz = 0) {
@@ -96,7 +104,7 @@ export function rockX(side: Side, s: number, y: number) {
     const up = y - flightLevel(climbs.lower, s)
     const down = y - flightLevel(climbs.upper, s)
     const first = ease(71, 74, s) * ease(-4, -1.2, up) * ease(9, 5.25, up)
-    const high = ease(-4.8, -1.6, down) * ease(10, 5.62, down)
+    const high = ease(-4.8, -1.6, down) * ease(13.35, 7.12, down)
     const landing = ease(5.3, 2.76, abs(s - ridge.turn)) * ease(-4, -1.4, up) * ease(14, 10, up)
     const off = max(
       (ridge.entry + 3.56) * first,
@@ -140,9 +148,11 @@ export function boulder(
   const ge = b.geo(green ? 'moss' : 'cliff'),
     n = detail === 2 ? 13 : detail === 1 ? 8 : 6
   const lean = r(-0.21, 0.19)
+  const start = ge.count,
+    rows = detail === 2 ? 8 : 4
   ge.grid(
     n,
-    detail === 2 ? 8 : 4,
+    rows,
     (u, f) => {
       const t = TAU * u,
         x = cos(t + a),
@@ -163,26 +173,27 @@ export function boulder(
     c,
     true,
   )
-  // Slightly sunken end caps for exposed, angular boulder tops.
-  const byPortal = abs(p.z + cascade.s) < 8.5 && p.x < 0
-  if (ry > 1.25)
-    b.oval(
-      p.clone().add(v(lean * rx * 0.86, ry * 0.8, 0)),
-      rx * 0.64,
-      ry * 0.22,
-      rz * 0.61,
-      byPortal ? 0x889876 : tint(green ? 0x506333 : 0x777560, 0.86),
-      byPortal ? 'moss' : 'stone',
-      a,
-      7,
-    )
+  // Both ends can be seen from the high paths. Follow the actual noisy
+  // rims so the caps meet the sides even on the most tilted outcrops.
+  for (const d of banks) {
+    const top = d === 1,
+      edge = start + (top ? rows * (n + 1) : 0),
+      pole = v(p.x + (top ? lean * rx : 0), p.y + d * ry * 1.09, p.z)
+    const cap = ge.count
+    for (let i = 0; i <= n; i++) {
+      const q = i === n ? pole : v().fromArray(ge.pos, (edge + i) * 3)
+      ge.add(q, v(0, d, 0), tint(c, top ? 0.96 : 0.47), q.x * 0.18, q.z * 0.18)
+      if (i < n) ge.idx.push(cap + n, cap + i, cap + ((i + 1) % n))
+    }
+  }
+  ge.solids.push([start, ge.count])
 }
 function face(b: Batch, side: Side, s0: number, s1: number, far: boolean) {
   const col = side === -1 ? 0xa8b8b2 : 0xc1cbc4
   const steps = Math.ceil((s1 - s0) / (far ? 1.36 : 0.57))
   b.geo('cliff').grid(steps, far ? 54 : 100, (u, t) => {
     const s = lerp(s0, s1, u),
-      height = rim(side, s)
+      height = crest(side, s)
     const y = lerp(-5, height, t)
     const x = rockX(side, s, y)
     const crag = noise(s * 0.44, y * 0.24) + noise(s * 1.33, y * 0.53) * 0.4
@@ -201,7 +212,7 @@ function face(b: Batch, side: Side, s0: number, s1: number, far: boolean) {
   })
   b.geo('moss').grid(steps, 14, (u, t) => {
     const s = lerp(s0, s1, u),
-      height = rim(side, s),
+      height = crest(side, s),
       x = rockX(side, s, height)
     const r = side * x + t * 118
     const hills = (23 + noise(s * 0.035, r * 0.062) * 15 + 9 * sin(s * 0.07 + side)) * ease(57, 100, r)
@@ -212,17 +223,19 @@ function face(b: Batch, side: Side, s0: number, s1: number, far: boolean) {
 // The main rock face recedes behind the enclosed stairs. Keep a second
 // layer of stone between the river and the descent, under the viaduct.
 // Both ends sink into the unexcavated bank and the top meets the paving.
-const bankStart = (side: Side) => reefGate(side).s - 9
+// Extend both banks to the downstream gate. At a shallow angle the
+// bookshop floor is visible under the arches before the west stair.
+const bankStart = min(reefGate(-1).s, reefGate(1).s) - 9
 const bankEnd = reef.hall + 7
 function riverRock(side: Side, s: number, y: number) {
   const grain = noise(0.72 * s, 0.57 * y + side) + 0.32 * noise(s * 1.92, y * 1.21)
   const ledge = shore(side, s) + 4.8 + 1.16 * grain + 0.85 * sin(0.91 * s + side)
-  const join = ease(0, 3.5, min(s - bankStart(side), bankEnd - s))
+  const join = ease(0, 3.5, min(s - bankStart, bankEnd - s))
   const x = side * lerp(back(side, s) + 5, min(back(side, s) - 0.5, ledge), join)
   return { x, grain }
 }
 function riverBank(b: Batch, side: Side, s0: number, s1: number) {
-  const start = max(s0, bankStart(side)),
+  const start = max(s0, bankStart),
     end = min(s1, bankEnd)
   if (end <= start) return
   b.geo('cliff').grid(Math.ceil((end - start) * 2), 16, (u, t) => {
@@ -254,7 +267,22 @@ function hillside(b: Batch, r: RNG, side: Side, s0: number, s1: number, far: boo
     let x = at + side * r(-0.75, rx * 0.89)
     if (wall) x = side * max(side * x, wall + rx * 0.84)
     if (!far && ((dy > 0 && dy - ry < 7.85) || (dy < 0 && dy + ry > -0.95))) continue
-    const p = v(x, y, -s)
+    // Keep a whole rock below the promenade or behind a flight. Testing
+    // just the centre misses tall tips and the downhill end of a stair.
+    const reach = rz * 1.42,
+      crown = ry * 1.22
+    let base = y
+    if (!far && dy < 0) base = min(base, min(level(side, s - reach), level(side, s + reach)) - crown - 0.4)
+    if (s - reach < SOUTH && y - ry < 2.4) base = min(base, ry * 0.78 - 0.26)
+    if (s - reach < ridge.north + 2 && s + reach > ridge.south - 3 && abs(x) > 22)
+      base = min(base, ridge.y - 3.5 - crown)
+    if (s + reach > ridge.north && s - reach < ridge.turn + 4) {
+      if (base + crown > flightLevel(climbs.upper, s + reach) - 1.35)
+        x = side * max(side * x, ridge.returnX + 3.1 + rx * 1.5)
+      else if (s + reach > ridge.gate && base + crown > flightLevel(climbs.lower, s - reach) - 1.35)
+        x = side * max(side * x, ridge.entry + 3.1 + rx * 1.5)
+    }
+    const p = v(x, base, -s)
     boulder(b, r, p, rx, ry, rz, r() < 0.4, far ? 0 : 1)
     if (r() < 0.8) {
       const top = p.clone().add(v(-side * rx * 0.3, ry * 0.78, 0))
@@ -273,11 +301,11 @@ function hillside(b: Batch, r: RNG, side: Side, s0: number, s1: number, far: boo
     hanging(b, r, p, w, r(2.3, 10.5), yaw, r() < 0.78 ? 4 : 12, far ? 1 : 2)
     if (r() < 0.66) {
       shrub(b, r, p, r(1.15, 3.77), r.pick([0, 2, 3]), far ? 3 : 6)
-      if (r() < 0.3) tree(b, r, p, r(2, 6.4), 0, -side * 0.19)
+      if (r() < 0.3) tree(b, r, v(x + side * 0.39, y, -s), r(2, 6.4), 0, -side * 0.19)
     }
   }
   for (let s = s0; s < s1; s += r(1.1, 3.1)) {
-    const y = rim(side, s),
+    const y = crest(side, s),
       x = rockX(side, s, y)
     shrub(b, r, v(x, y - 0.56, -s), r(1.9, 5), 2, 4)
     if (r() < 0.73) tree(b, r, v(x + side, y - 0.42, -s), r(3, 10), 0, -side * 0.12)
@@ -285,7 +313,7 @@ function hillside(b: Batch, r: RNG, side: Side, s0: number, s1: number, far: boo
   for (let s = s0; s < s1; s += r(0.64, 2.11)) {
     const size = r(0.46, 1.8)
     let bank = side * rockX(side, s, 0.78)
-    if (s > bankStart(side) && s < bankEnd) bank = min(bank, side * riverRock(side, s, 0.78).x)
+    if (s > bankStart && s < bankEnd) bank = min(bank, side * riverRock(side, s, 0.78).x)
     const x = side * (bank - r(0.1, 2))
     const p = v(x, r(-0.52, 0.86), -s)
     boulder(b, r, p, size * r(0.8, 1.68), size * r(0.7, 1.52), size * r(0.8, 1.51), true, far ? 0 : 1)
@@ -301,7 +329,10 @@ function peaks(b: Batch, r: RNG, dir: number) {
     b.geo('cliff').grid(124, 48, (u, t) => {
       const x = (u - 0.5) * 232
       const bend = noise(x * 0.036, n + dir * 333) * 18 + noise(x * 0.115, n + dir) * 5
-      const ridge = 26 + abs(x + 13 * sin(n * 3.9)) * 0.54 + 22 * n + bend + sin(x * 0.093 + n * 4) * 9
+      const peak = 26 + abs(x + 13 * sin(n * 3.9)) * 0.54 + 22 * n + bend + sin(x * 0.093 + n * 4) * 9
+      // Sink the ends behind the hills rather than exposing a vertical
+      // cut in the skyline when looking out from a summit.
+      const ridge = lerp(peak, 12, ease(81, 116, abs(x)))
       const y = lerp(-6, ridge, t)
       const d = noise(x * 0.082 + n, y * 0.041) * 12 + noise(x * 0.23, y * 0.193) * 2.5
       const c = mix(0x658750, 0xe2e7de, clamp(noise(x * 0.085, y * 0.19) + 0.37))
@@ -355,7 +386,7 @@ export function excavate(b: Batch, trimTrails = true, surfaces: Surface[] = [...
   })
 }
 function clearPath(b: Batch, side: Side) {
-  b.trim(['leaf', 'bark', 'moss', 'stone'], (x, y, z) => {
+  b.trim(['leaf', 'bark', 'moss', 'cliff', 'stone'], (x, y, z) => {
     const s = -z,
       r = side * x
     if (s < SOUTH - 1.5 || s > NORTH + 1.4 || r > 30) return false
@@ -373,8 +404,25 @@ function spring(b: Batch, f: (typeof falls)[number]) {
   const near = s > NORTH || s < SOUTH ? false : true
   const start = near ? level(side, s) + 5.9 : -2
   const width = w + 3.5
-  function bank(u: number, t: number) {
+  // Above the town the footpath runs between the waterfall and the
+  // main wall. Give the falls their own continuous, two-sided stacks
+  // instead of punching stair-shaped gaps through a broad rock shelf.
+  const stack = s > NORTH
+  function bank(u: number, t: number, rear = false) {
     const k = u * 2 - 1
+    if (stack) {
+      const shape = sin(k * PI * 0.5),
+        arc = cos(k * PI * 0.5),
+        y = lerp(start, h + 0.32 - shape * shape * 2.6 + noise(k, s) * 0.82, t)
+      const grain = noise(k * 3.3, y * 0.22) * 0.63 + noise(k * 6.7, y * 0.48) * 0.37
+      // Leave the waterfall bridge open, including its approach arches.
+      const room = abs(s - cascade.s) - cascade.half - 0.58
+      const span = min(room, w + 2.5) * (0.96 + 0.12 * grain - 0.24 * t ** 9)
+      const front = abs(x) + 0.91 + 0.59 * grain,
+        back = ridge.entry - ridge.half - 1.09 + 0.65 * grain
+      const r = lerp(front, back, (1 + (rear ? arc : -arc)) * 0.5)
+      return v(side * r, y, -s - shape * span)
+    }
     const a = s + k * width
     const top = h + 0.12 + noise(a * 0.65, s) * 1.34 - 5.2 * k * k
     const y = lerp(start, top, t)
@@ -386,15 +434,19 @@ function spring(b: Batch, f: (typeof falls)[number]) {
     const X = lerp(front, wall + side * 2.48, join)
     return v(X, y, -a)
   }
-  b.geo('cliff').grid(35, 38, (u, t) => {
-    const p = bank(u, t)
-    const c = mix(0xb5cccb, 0x65994c, ease(-0.18, 0.71, noise(p.z * 0.3, p.y * 0.39)))
-    return { p, c, uv: [(p.x * 0.43 + p.z) / 8.62, p.y / 11.3] }
-  })
+  for (const rear of stack ? [false, true] : [false])
+    b.geo('cliff').grid(35, 38, (u, t) => {
+      const p = bank(u, t, rear)
+      const c = mix(0xb5cccb, 0x65994c, ease(-0.18, 0.71, noise(p.z * 0.3, p.y * 0.39)))
+      return { p, c, uv: [stack ? u * 1.34 : (p.x * 0.43 + p.z) / 8.62, p.y / 11.3] }
+    })
   b.geo('moss').grid(35, 10, (u, t) => {
     const p = bank(u, 1)
-    p.x += side * t * 25
-    p.y += t * (noise(p.z * 0.41, s) * 2 - 2)
+    if (stack) p.lerp(bank(u, 1, true), t)
+    else {
+      p.x += side * t * 25
+      p.y += t * (noise(p.z * 0.41, s) * 2 - 2)
+    }
     return { p, c: 0x839656, uv: [p.z * 0.24, p.x * 0.17] }
   })
   for (let i = 0; i < 38; i++) {
@@ -404,7 +456,7 @@ function spring(b: Batch, f: (typeof falls)[number]) {
     p.x -= side * 0.46
     shrub(b, r, p, r(1.1, 3.26), r.pick([0, 2, 3]), 4)
     if (i % 2 === 0) hanging(b, r, p, r(1.7, 5.6), r(2.5, 7.94), (-side * PI) / 2)
-    if (i % 7 === 0) tree(b, r, p, r(2.3, 5.6), 0, -side * 0.2)
+    if (i % 7 === 0) tree(b, r, p.clone().add(v(side * 0.77, 0, 0)), r(2.3, 5.6), 0, -side * 0.2)
   }
   for (let i = 0; i < 7; i++) tree(b, r, bank(r(0.1, 0.9), 1), r(2.4, 5.9), 0, -side * 0.13)
 }
@@ -423,7 +475,9 @@ export function buildLand(g: Painter) {
     ]) {
       const b = new Batch(),
         far = end <= SOUTH || a >= NORTH
-      face(b, side, a, end, far)
+      // Keep matching edge samples at both ends of the promenade and
+      // across the falls beside the exposed return flights.
+      face(b, side, a, end, end <= -82 || a >= 111)
       riverBank(b, side, a, end)
       if (end >= 52 && a < 111) excavate(b, false)
       // Keep the continuous skin intact when pruning adjacent vegetation.
@@ -447,14 +501,17 @@ export function buildLand(g: Painter) {
     if (w > 1) spring(b, f)
     for (let j = 0; j < 4; j++) {
       const p = v(x + side * (3.75 + j * 2.15), h - 2.6 - j * 1.07, -s + r(-1.2, 1.2))
-      boulder(b, r, p, 3.6, 3.06 + j * 1.4, w + 1, true, 2)
+      if (s > NORTH) {
+        p.x = lerp(x, side * (ridge.entry - ridge.half - 1.68), 0.3 + j * 0.22)
+        boulder(b, r, p, 1.32, 3.06 + j * 1.4, w + 0.41, true, 2)
+      } else boulder(b, r, p, 3.6, 3.06 + j * 1.4, w + 1, true, 2)
       shrub(b, r, p.clone().add(v(0, 2.3, 0)), r(2, 5), 2, 5)
     }
     for (const dir of [-1, 1]) {
       shrub(b, r, v(x + side * 0.74, h - 0.35, -s + dir * w * 0.84), 1.9, 3, 5)
       hanging(b, r, v(x + side * 0.54, h - 0.36, -s + dir * w * 0.91), w * 1.2, r(2, 9), (-side * PI) / 2)
     }
-    if (s > NORTH) excavate(b)
+    if (s > NORTH) excavate(b, true, ['leaf', 'bark'])
     else clearTrails(b)
     b.finish(g.materials, g.scene, 1, 'Water source')
   }

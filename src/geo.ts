@@ -41,6 +41,8 @@ export class Geo {
   col: number[] = []
   uv: number[] = []
   idx: number[] = []
+  // Closed props have to survive a clearance cut as a whole.
+  solids: [number, number][] = []
   get count() {
     return this.pos.length / 3
   }
@@ -320,6 +322,8 @@ export class Batch {
         const off = i * 3
         if (test(pos[off], pos[off + 1], pos[off + 2])) clipped[i] = 1
       }
+      for (const [start, end] of buffer.solids)
+        if (clipped.subarray(start, end).includes(1)) clipped.fill(1, start, end)
       let write = 0
       for (let i = 0; i < idx.length; i += stride) {
         let keep = true
@@ -353,6 +357,15 @@ export class Batch {
       if (!g.count) continue
       const mesh = new T.Mesh(g.bake(), materials[m])
       mesh.name = label + ' ' + m
+      // Thin rails and branches already fade out in the surface shader.
+      mesh.userData.cameraSolid =
+        m === 'cliff' ||
+        m === 'moss' ||
+        m === 'stone' ||
+        m === 'wall' ||
+        m === 'window' ||
+        m === 'flat' ||
+        m === 'paving'
       if (shadow && m !== 'light' && m !== 'pane' && m !== 'mist' && m !== 'print' && m !== 'ink')
         mesh.layers.enable(m === 'leaf' ? 3 : shadow)
       if (m === 'pane') mesh.renderOrder = 2

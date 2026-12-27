@@ -41,6 +41,8 @@ function landing(g: Painter, paths: Paths) {
   rail(b, port, 1, 1.28)
   rail(b, starboard, 1, 1.28)
   const cx = (x + edge) * 0.5
+  // Recessed timber under the narrow seams between the deck boards.
+  b.box(v(cx, deck - 0.078, 26.6), edge - x - 0.032, 0.076, 7.96, dark, 'oak')
   for (let i = 0; i < 32; i++) {
     const z = 22.6 + 0.25 * (i + 0.5)
     b.box(v(cx, deck - 0.087, z), edge - x, 0.174, 0.241, i % 2 ? 0xac6933 : 0xb47541, 'oak')
@@ -253,6 +255,7 @@ export class Fleet {
     this.rideTime = 0
     this.lastYaw = PI - this.boats[3].rotation.y
     player.desiredPitch = player.pitch = 0.087
+    player.cameraDistance = clamp(player.cameraRange, 2.35, 6.45)
     player.timeSinceLook = 9
     player.desiredYaw = player.yaw = this.lastYaw
     player.body.seated = true
@@ -331,9 +334,15 @@ export class Fleet {
       range = clamp(player.cameraRange, 2.35, 6.45)
     const pitch = clamp(player.pitch, -0.205, 0.408)
     const look = v(sin(player.yaw) * cos(pitch), -sin(pitch), -cos(player.yaw) * cos(pitch))
-    cam.position
-      .set(player.x + 0.38 * cos(player.yaw), 2.26 + base.position.y, -player.s + 0.38 * sin(player.yaw))
-      .addScaledVector(look, -range)
+    // A wide side view can lift the camera into the underside of Willow
+    // Bridge, even when the boat itself passes comfortably below it.
+    const center = v(player.x, player.y + 1.15, -player.s)
+    const desired = v(
+      player.x + 0.38 * cos(player.yaw),
+      2.26 + base.position.y,
+      -player.s + 0.38 * sin(player.yaw),
+    ).addScaledVector(look, -range)
+    player.positionCamera(center, desired, range, dt)
     cam.lookAt(cam.position.clone().add(look))
     cam.fov = player.photo ? player.photoFov : 61
     cam.updateProjectionMatrix()

@@ -55,7 +55,7 @@ export function standard(b: Batch, p: V, height = 2.8) {
   lantern(b, v(x, y + height - 0.27, z), 0.96)
   b.oval(v(x, y + height + 0.18, z), 0.057, 0.11, 0.057, bronze, 'gold', 0, 7)
 }
-export function rail(b: Batch, points: V[], height = 1.07, step = 1.83, fine = true) {
+export function rail(b: Batch, points: V[], height = 1.07, step = 1.83, fine = true, embed = 0) {
   let dist = 1e4,
     num = 0
   for (let i = 0; i < points.length; i++) {
@@ -75,8 +75,8 @@ export function rail(b: Batch, points: V[], height = 1.07, step = 1.83, fine = t
     if (dist >= step - 0.13 || (i === points.length - 1 && dist > 0.39)) {
       const { x, y, z } = pos,
         cap = fine && num % 3 === 0
-      b.col(x, y, z, height, 0.039, iron, 'gold', 6, 0.028)
-      b.col(x, y, z, 0.11, 0.071, iron, 'gold', 8, 0.054)
+      b.col(x, y - embed, z, height + embed, 0.039, iron, 'gold', 6, 0.028)
+      b.col(x, y - embed, z, 0.11 + embed, 0.071, iron, 'gold', 8, 0.054)
       if (fine) b.col(x, y + height - 0.13, z, 0.048, 0.05, bronze, 'gold', 8)
       if (cap) {
         b.col(x, y + height - 0.07, z, 0.105, 0.059, bronze, 'gold', 8)
@@ -186,7 +186,7 @@ function section(b: Batch, r: RNG, side: Side, s0: number, s1: number, steps = 0
   const middle = (s0 + s1) * 0.5
   if (side === -1 && abs(middle - quay.s) < quay.half) return
   if (bridges.some((br) => abs(middle - br.s) < br.half - 0.005)) return
-  rail(b, points, 1.035, 1.64)
+  rail(b, points, 1.035, 1.64, true, steps ? 0.1 : 0)
   const yaw = (-side * PI) / 2
   for (let s = s0 + r(0.04, 1.1); s < s1; s += r(0.87, 3.46)) {
     const x = shore(side, s),
@@ -240,11 +240,16 @@ function viaduct(b: Batch, r: RNG, side: Side, s0: number, s1: number) {
       0x454036,
     )
   }
-  const x = side * (shore(side, s0) + 1.14),
-    y = level(side, s0)
-  b.box(v(x, y * 0.46 - 0.24, -s0), 1.38, y * 0.96, 0.92, 0x988e75, 'wall')
-  b.box(v(x, y - depth - 0.75, -s0), 1.64, 0.31, 1.34, stucco, 'stone')
-  b.box(v(x, y - depth - 0.45, -s0), 1.78, 0.29, 1.45, stucco, 'stone')
+  function pier(s: number) {
+    const x = side * (shore(side, s) + 1.14),
+      y = level(side, s)
+    b.box(v(x, y * 0.46 - 0.24, -s), 1.38, y * 0.96, 0.92, 0x988e75, 'wall')
+    b.box(v(x, y - depth - 0.75, -s), 1.64, 0.31, 1.34, stucco, 'stone')
+    b.box(v(x, y - depth - 0.45, -s), 1.78, 0.29, 1.45, stucco, 'stone')
+    return { x, y }
+  }
+  const { x, y } = pier(s0)
+  if (s1 === NORTH) pier(s1)
   if (r() < 0.7) hanging(b, r, v(x - side * 0.78, y - 0.3, -s0), 2.3, r(1.8, 6), -side * PI * 0.5, 4, 3)
   if (r() < 0.61) shrub(b, r, v(x - side * 0.86, y - depth - 0.38, -s0), r(0.82, 1.88), 3, 6)
 }
